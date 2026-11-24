@@ -21,6 +21,7 @@ from modules.solicitudes.solicitud_permissions import (
     ROL_EMP,
     normalizar_rol,
 )
+from core.sql_seguro import asignaciones_set
 from modules.solicitudes.solicitud_schema import (
     ESTADOS_CANCELABLES,
     ESTADOS_EDITABLES,
@@ -366,7 +367,7 @@ class SolicitudService:
 
         # Los nombres de columna salen del modelo Pydantic, nunca del cliente,
         # y los valores siempre viajan como parámetros ligados.
-        asignaciones = ", ".join(f"{campo} = :{campo}" for campo in cambios)
+        asignaciones = asignaciones_set(cambios, SolicitudEditar.model_fields)
 
         resultado = await self.db.execute(
             text(f"""

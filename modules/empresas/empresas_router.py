@@ -1,14 +1,19 @@
 from datetime import date
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, UploadFile, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
+
+# Ids de la URL: siguen siendo texto para los servicios, pero con formato UUID
+# obligatorio (24/11/2026). Un valor cualquiera responde 422 sin llegar a la base.
+_PATRON_UUID = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+IdUUID = Annotated[str, Path(pattern=_PATRON_UUID)]
 from core.security import _normalize_role_name, get_current_user, require_role
 from modules.aprobaciones.aprobacion_service import AprobacionService, respuesta_permiso_delegado
 from modules.empresas import empresas_aprobaciones  # noqa: F401  (registra las acciones REQ)
@@ -193,7 +198,7 @@ async def get_mis_empresas(
 
 @router.get("/{id_empresa}")
 async def get_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-003")))
 ):
@@ -209,7 +214,7 @@ async def get_empresa(
 
 @router.put("/{id_empresa}")
 async def update_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     data: EmpresaUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-002")))
@@ -228,7 +233,7 @@ async def update_empresa(
 
 @router.patch("/{id_empresa}/estado", summary="EMP-006 · Cambiar estado de la empresa")
 async def cambiar_estado_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     data: EstadoEmpresaUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_ESTADO + ROLES_CON_APROBACION, auxiliar=con_aprobacion("EMP-006")))
@@ -241,7 +246,7 @@ async def cambiar_estado_empresa(
 
 @router.post("/{id_empresa}/inactivar", summary="EMP-007 · Inactivar empresa")
 async def inactivar_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_ESTADO + ROLES_CON_APROBACION, auxiliar=con_aprobacion("EMP-007")))
 ):
@@ -252,7 +257,7 @@ async def inactivar_empresa(
 
 @router.post("/{id_empresa}/reactivar", summary="EMP-008 · Reactivar empresa")
 async def reactivar_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_REACTIVACION + ROLES_CON_APROBACION, auxiliar=con_aprobacion("EMP-008")))
 ):
@@ -263,7 +268,7 @@ async def reactivar_empresa(
 
 @router.get("/{id_empresa}/solicitudes")
 async def get_historial_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-009")))
 ):
@@ -274,7 +279,7 @@ async def get_historial_empresa(
 
 @router.get("/{id_empresa}/sedes")
 async def get_sedes_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-030", "EMP-024")))
 ):
@@ -285,7 +290,7 @@ async def get_sedes_empresa(
 
 @router.post("/{id_empresa}/sedes", status_code=status.HTTP_201_CREATED)
 async def create_sede_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     data: SedeCreate,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-021")))
@@ -300,8 +305,8 @@ async def create_sede_empresa(
 
 @router.get("/{id_empresa}/sedes/{id_sede}")
 async def get_sede_empresa(
-    id_empresa: str,
-    id_sede: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-024")))
 ):
@@ -315,8 +320,8 @@ async def get_sede_empresa(
 
 @router.put("/{id_empresa}/sedes/{id_sede}", summary="EMP-022 · Editar sede")
 async def update_sede_empresa(
-    id_empresa: str,
-    id_sede: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
     data: SedeUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-022")))
@@ -334,8 +339,8 @@ async def update_sede_empresa(
     summary="EMP-025 · Agregar dirección de sede (EMP-026 si ya tenía)",
 )
 async def set_direccion_sede(
-    id_empresa: str,
-    id_sede: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
     data: DireccionSede,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-025", "EMP-026")))
@@ -363,8 +368,8 @@ async def set_direccion_sede(
 
 @router.delete("/{id_empresa}/sedes/{id_sede}")
 async def delete_sede_empresa(
-    id_empresa: str,
-    id_sede: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_ELIMINACION + ROLES_CON_APROBACION, auxiliar=con_aprobacion("EMP-023")))
 ):
@@ -385,8 +390,8 @@ async def delete_sede_empresa(
 
 @router.get("/{id_empresa}/sedes/{id_sede}/contactos", summary="EMP-024 · Consultar contactos de la sede")
 async def get_contactos_sede(
-    id_empresa: str,
-    id_sede: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-024")))
 ):
@@ -401,8 +406,8 @@ async def get_contactos_sede(
     summary="EMP-027 · Registrar contacto de sede",
 )
 async def create_contacto_sede(
-    id_empresa: str,
-    id_sede: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
     data: ContactoCreate,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-027")))
@@ -414,9 +419,9 @@ async def create_contacto_sede(
 
 @router.put("/{id_empresa}/sedes/{id_sede}/contactos/{id_contacto}", summary="EMP-028 · Editar contacto")
 async def update_contacto_sede(
-    id_empresa: str,
-    id_sede: str,
-    id_contacto: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
+    id_contacto: IdUUID,
     data: ContactoUpdate,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-028")))
@@ -430,9 +435,9 @@ async def update_contacto_sede(
 
 @router.delete("/{id_empresa}/sedes/{id_sede}/contactos/{id_contacto}", summary="EMP-029 · Eliminar contacto")
 async def delete_contacto_sede(
-    id_empresa: str,
-    id_sede: str,
-    id_contacto: str,
+    id_empresa: IdUUID,
+    id_sede: IdUUID,
+    id_contacto: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_ELIMINACION + ROLES_CON_APROBACION, auxiliar=con_aprobacion("EMP-029")))
 ):
@@ -454,7 +459,7 @@ async def delete_contacto_sede(
 
 @router.get("/{id_empresa}/documentos", summary="EMP-015 · Consultar documentos de la empresa")
 async def get_documentos_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-015")))
 ):
@@ -465,7 +470,7 @@ async def get_documentos_empresa(
 
 @router.get("/{id_empresa}/documentos/tipos", summary="EMP-011 · Tipos de documento admitidos")
 async def get_tipos_documento(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-011", "EMP-012", "EMP-015")))
 ):
@@ -478,7 +483,7 @@ async def get_tipos_documento(
     summary="Lista de verificación: documentos legales obligatorios y sedes",
 )
 async def get_requisitos_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-015")))
 ):
@@ -496,7 +501,7 @@ async def get_requisitos_empresa(
 
 @router.get("/{id_empresa}/documentos/historial", summary="EMP-020 · Historial documental")
 async def get_historial_documental(
-    id_empresa: str,
+    id_empresa: IdUUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-020")))
 ):
@@ -510,7 +515,7 @@ async def get_historial_documental(
     summary="EMP-011 · Subir documento de soporte",
 )
 async def subir_documento_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     archivo: UploadFile = File(...),
     tipo_documento: str = Form(...),
     numero_documento: Optional[str] = Form(default=None),
@@ -533,7 +538,7 @@ async def subir_documento_empresa(
 
 @router.put("/{id_empresa}/documentos/{id_documento}", summary="EMP-012 · Reemplazar documento")
 async def reemplazar_documento_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     id_documento: UUID,
     archivo: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
@@ -551,7 +556,7 @@ async def reemplazar_documento_empresa(
     summary="EMP-014 · Descargar documento",
 )
 async def descargar_documento_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     id_documento: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_CONSULTA, auxiliar=delegable("EMP-014")))
@@ -570,7 +575,7 @@ async def descargar_documento_empresa(
     summary="EMP-016 · Validar documento (automático/manual)",
 )
 async def validar_documento_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     id_documento: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_REVISION_DOC, auxiliar=delegable("EMP-016")))
@@ -581,7 +586,7 @@ async def validar_documento_empresa(
 
 @router.post("/{id_empresa}/documentos/{id_documento}/aprobar", summary="EMP-018 · Aprobar documento")
 async def aprobar_documento_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     id_documento: UUID,
     data: AprobacionDocumento,
     db: AsyncSession = Depends(get_db),
@@ -598,7 +603,7 @@ async def aprobar_documento_empresa(
     summary="EMP-017 · Rechazar documento con motivo",
 )
 async def rechazar_documento_empresa(
-    id_empresa: str,
+    id_empresa: IdUUID,
     id_documento: UUID,
     data: RevisionDocumento,
     db: AsyncSession = Depends(get_db),
@@ -615,7 +620,7 @@ async def rechazar_documento_empresa(
     summary="EMP-019 · Solicitar corrección del documento",
 )
 async def solicitar_correccion_documento(
-    id_empresa: str,
+    id_empresa: IdUUID,
     id_documento: UUID,
     data: RevisionDocumento,
     db: AsyncSession = Depends(get_db),
@@ -632,7 +637,7 @@ async def solicitar_correccion_documento(
     summary="EMP-020 · Historial de un documento",
 )
 async def get_historial_de_documento(
-    id_empresa: str,
+    id_empresa: IdUUID,
     id_documento: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(require_role(ROLES_GESTION, auxiliar=delegable("EMP-020")))

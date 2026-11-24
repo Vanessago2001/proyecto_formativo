@@ -29,6 +29,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from modules.solicitudes.sede_excel import generar_excel_sedes
+from core.sql_seguro import asignaciones_set
 from modules.solicitudes.sede_schema import (
     ESTADO_SEDE_ACTIVA,
     ESTADO_SEDE_INACTIVA,
@@ -46,6 +47,9 @@ COLUMNAS_SEDE_EMPRESA = """
     id_sede, id_empresa, nombre_sede, direccion, ciudad,
     departamento, pais, es_principal, estado
 """
+
+# Columnas de sede_empresa que se pueden editar desde la solicitud.
+COLUMNAS_SEDE_EDITABLES = frozenset(SedeEditar.model_fields) | {"direccion"}
 
 # Sedes vigentes de una solicitud (todo menos las excluidas).
 CONSULTA_SEDES_DE_SOLICITUD = """
@@ -190,8 +194,8 @@ class SedeService:
         usuario: dict,
         detalle: str,
     ) -> dict:
-        # Los nombres de columna salen del servicio o del modelo Pydantic.
-        asignaciones = ", ".join(f"{campo} = :{campo}" for campo in cambios)
+        # Lista blanca fija: solo columnas editables de la sede.
+        asignaciones = asignaciones_set(cambios, COLUMNAS_SEDE_EDITABLES)
 
         await self.db.execute(
             text(f"""

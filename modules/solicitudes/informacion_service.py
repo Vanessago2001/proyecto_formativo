@@ -25,6 +25,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.sql_seguro import asignaciones_set
 from modules.solicitudes.informacion_schema import (
     AlcanceCrear,
     AlcanceEditar,
@@ -165,8 +166,12 @@ class InformacionService:
         id_detalle: UUID,
         cambios: dict,
     ) -> dict:
-        # Los nombres de columna salen del modelo Pydantic, nunca del cliente.
-        asignaciones = ", ".join(f"{campo} = :{campo}" for campo in cambios)
+        # Lista blanca fija por tabla: ninguna clave ajena llega al SQL.
+        permitidas = {
+            "alcance_solicitud": AlcanceEditar.model_fields,
+            "proceso_solicitud": ProcesoEditar.model_fields,
+        }[tabla]
+        asignaciones = asignaciones_set(cambios, permitidas)
 
         resultado = await self.db.execute(
             text(f"""

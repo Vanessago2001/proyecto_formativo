@@ -10,6 +10,8 @@ y el resto de la hoja de vida se reparte entre ``perfil_auditor``,
 
 from __future__ import annotations
 
+from core.sql_seguro import escapar_like
+
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -296,13 +298,13 @@ class AuditoresRegistradosService:
         if busqueda and busqueda.strip():
             consulta += """
                 AND (
-                    LOWER(COALESCE(u.nombre, '')) LIKE LOWER(:busqueda)
-                    OR LOWER(COALESCE(u.tipo_doc, '')) LIKE LOWER(:busqueda)
-                    OR LOWER(COALESCE(u.num_doc, '')) LIKE LOWER(:busqueda)
-                    OR LOWER(COALESCE(u.correo, '')) LIKE LOWER(:busqueda)
+                    LOWER(COALESCE(u.nombre, '')) LIKE LOWER(:busqueda) ESCAPE '\\'
+                    OR LOWER(COALESCE(u.tipo_doc, '')) LIKE LOWER(:busqueda) ESCAPE '\\'
+                    OR LOWER(COALESCE(u.num_doc, '')) LIKE LOWER(:busqueda) ESCAPE '\\'
+                    OR LOWER(COALESCE(u.correo, '')) LIKE LOWER(:busqueda) ESCAPE '\\'
                 )
             """
-            parametros["busqueda"] = f"%{busqueda.strip()}%"
+            parametros["busqueda"] = f"%{escapar_like(busqueda.strip())}%"
 
         if estado and estado.strip():
             consulta += " AND LOWER(COALESCE(u.estado, '')) = LOWER(:estado)"

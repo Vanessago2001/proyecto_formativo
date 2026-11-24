@@ -1,3 +1,4 @@
+from core.sql_seguro import escapar_like
 from fastapi import HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,8 +26,8 @@ class rolervice:
     
     async def get_role_by_name(self, el_nombre: str) -> List[Dict[str, Any]]:
         logger.info("SQL Nativo: Consultar un rol por su nombre.")
-        query = text("SELECT id_rol, nombre, descripcion FROM rol WHERE nombre LIKE :nombre;")
-        el_nombre_param = f"%{el_nombre}%"
+        query = text("SELECT id_rol, nombre, descripcion FROM rol WHERE nombre LIKE :nombre ESCAPE '\\';")
+        el_nombre_param = f"%{escapar_like(el_nombre)}%"
         result = await self.db.execute(query, {"nombre": el_nombre_param})
         return [dict(row) for row in result.mappings().all()]
 

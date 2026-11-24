@@ -42,7 +42,7 @@ async def test_get_sedes_empresa_success(mock_db_session, mock_admin_user):
     app.dependency_overrides[get_current_user] = lambda: mock_admin_user
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.get("/api/empresas/5/sedes")
+        response = await ac.get("/api/empresas/55555555-5555-4555-8555-555555555555/sedes")
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()[0]["nombre_sede"] == "Sede principal"
@@ -81,7 +81,7 @@ async def test_create_sede_empresa_success(mock_db_session, mock_admin_user):
     }
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        response = await ac.post("/api/empresas/5/sedes", json=payload)
+        response = await ac.post("/api/empresas/55555555-5555-4555-8555-555555555555/sedes", json=payload)
 
     assert response.status_code == status.HTTP_201_CREATED
     assert response.json()["nombre_sede"] == "Sede Medellín"

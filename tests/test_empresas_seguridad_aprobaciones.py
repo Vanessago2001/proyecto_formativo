@@ -164,7 +164,8 @@ async def test_la_empresa_si_accede_a_la_suya(metodo, sufijo, extra):
 async def test_un_id_invalido_no_llega_a_la_base():
     db = BaseFalsa()
     respuesta = await pedir(db, "Empresa", "get", "/api/empresas/no-es-un-uuid")
-    assert respuesta.status_code == 404
+    # 24/11/2026: el id de la URL exige formato UUID (422 antes de la base).
+    assert respuesta.status_code in (404, 422)
     assert db.sentencias == []
 
 
