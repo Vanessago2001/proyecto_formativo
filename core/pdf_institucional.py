@@ -54,6 +54,24 @@ COLORES_ESTADO = {
     "inactivo": (colors.HexColor("#FDECEC"), colors.HexColor("#B42318")),
     "cancelado": (colors.HexColor("#FDECEC"), colors.HexColor("#B42318")),
     "no radicada": (colors.HexColor("#EEF1F4"), GRIS_TEXTO),
+    # Certificados, solicitudes, informes y actas (30/11/2026).
+    "vigente": (VERDE_SUAVE, VERDE_OSCURO),
+    "aprobada": (VERDE_SUAVE, VERDE_OSCURO),
+    "radicada": (VERDE_SUAVE, VERDE_OSCURO),
+    "firmado": (VERDE_SUAVE, VERDE_OSCURO),
+    "firmada": (VERDE_SUAVE, VERDE_OSCURO),
+    "finalizado": (VERDE_SUAVE, VERDE_OSCURO),
+    "finalizada": (VERDE_SUAVE, VERDE_OSCURO),
+    "otorgar": (VERDE_SUAVE, VERDE_OSCURO),
+    "pendiente de firma": (colors.HexColor("#FFF8E1"), colors.HexColor("#8D6E00")),
+    "borrador": (colors.HexColor("#FFF8E1"), colors.HexColor("#8D6E00")),
+    "por vencer": (colors.HexColor("#FFF8E1"), colors.HexColor("#8D6E00")),
+    "suspendido": (colors.HexColor("#FFF8E1"), colors.HexColor("#8D6E00")),
+    "rechazada": (colors.HexColor("#FDECEC"), colors.HexColor("#B42318")),
+    "cancelada": (colors.HexColor("#FDECEC"), colors.HexColor("#B42318")),
+    "vencido": (colors.HexColor("#FDECEC"), colors.HexColor("#B42318")),
+    "revocado": (colors.HexColor("#FDECEC"), colors.HexColor("#B42318")),
+    "negar": (colors.HexColor("#FDECEC"), colors.HexColor("#B42318")),
 }
 
 
@@ -103,6 +121,21 @@ def _estilos() -> dict[str, ParagraphStyle]:
             spaceBefore=1 * mm,
             spaceAfter=2 * mm,
         ),
+        "kicker": ParagraphStyle(
+            "KickerInstitucional",
+            fontName="Helvetica-Bold",
+            fontSize=8,
+            leading=10,
+            textColor=VERDE_OSCURO,
+        ),
+        "destacado": ParagraphStyle(
+            "DestacadoInstitucional",
+            fontName="Helvetica-Bold",
+            fontSize=12,
+            leading=15,
+            textColor=colors.HexColor("#1F2937"),
+            spaceBefore=1 * mm,
+        ),
         "nota": ParagraphStyle(
             "NotaInstitucional",
             fontName="Helvetica",
@@ -140,6 +173,31 @@ def _tabla_campos(campos: list[tuple[str, object]], estilos: dict) -> Table:
         )
     )
     return tabla
+
+
+def bloque_destacado(kicker: str, texto: object) -> Table:
+    """Recuadro verde con borde izquierdo, como el de la norma en la constancia."""
+    estilos = _estilos()
+    bloque = Table(
+        [
+            [Paragraph(escape(str(kicker).upper()), estilos["kicker"])],
+            [Paragraph(_valor_seguro(texto), estilos["destacado"])],
+        ],
+        colWidths=[ANCHO_UTIL],
+    )
+    bloque.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), VERDE_SUAVE),
+                ("LINEBEFORE", (0, 0), (-1, -1), 3, VERDE_SENA),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4 * mm),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4 * mm),
+                ("TOPPADDING", (0, 0), (0, 0), 3 * mm),
+                ("BOTTOMPADDING", (0, -1), (-1, -1), 3 * mm),
+            ]
+        )
+    )
+    return bloque
 
 
 def texto_institucional(texto: str) -> Paragraph:
@@ -229,7 +287,7 @@ def construir_pdf_institucional(
     *,
     titulo: str,
     subtitulo: str,
-    secciones: list[tuple[str, list[tuple[str, object]]]],
+    secciones: list[tuple[str, object]],  # campos (etiqueta, valor) o un elemento
     chip: tuple[str, str] | None = None,  # (etiqueta, estado)
 
     elementos_extra: list[tuple[str, object]] | None = None,
@@ -253,23 +311,22 @@ def construir_pdf_institucional(
     if chip:
         historia.extend([Spacer(1, 5 * mm), _chip(chip[0], chip[1], estilos)])
 
+    # Un título de sección vacío no se dibuja (documentos de una sola tabla).
+    # Una sección puede ser una lista de (etiqueta, valor) o un elemento ya
+    # armado (p. ej. bloque_destacado), para ubicarlo entre las tablas.
     for titulo_seccion, campos in secciones:
-        historia.extend(
-            [
-                Spacer(1, 5 * mm),
-                Paragraph(escape(titulo_seccion), estilos["seccion"]),
-                _tabla_campos(campos, estilos),
-            ]
-        )
+        if not campos:
+            continue  # reportlab no admite tablas vacías
+        historia.append(Spacer(1, 5 * mm))
+        if titulo_seccion:
+            historia.append(Paragraph(escape(titulo_seccion), estilos["seccion"]))
+        historia.append(_tabla_campos(campos, estilos) if isinstance(campos, list) else campos)
 
     for titulo_seccion, elemento in elementos_extra or []:
-        historia.extend(
-            [
-                Spacer(1, 5 * mm),
-                Paragraph(escape(titulo_seccion), estilos["seccion"]),
-                elemento,
-            ]
-        )
+        historia.append(Spacer(1, 5 * mm))
+        if titulo_seccion:
+            historia.append(Paragraph(escape(titulo_seccion), estilos["seccion"]))
+        historia.append(elemento)
 
     if nota:
         historia.extend(
@@ -300,9 +357,12 @@ def construir_pdf_institucional(
 
 
 def marco_institucional(canvas, documento):
-    """Franja superior y pie de página, en todas las hojas."""
+    """Franja superior y pie de página, en todas las hojas.
 
-    ancho, alto = letter
+    Usa el tamaño de página del documento, así sirve también en horizontal.
+    """
+
+    ancho, alto = getattr(documento, "pagesize", None) or letter
     ruta_logo = Path(__file__).resolve().parents[1] / "static" / "sena_blanco.png"
 
     canvas.saveState()
@@ -348,5 +408,6 @@ def marco_institucional(canvas, documento):
         "Documento generado automáticamente por CertiSENA - SENA. "
         f"Emitido el {datetime.now(SYSTEM_TIMEZONE):%d/%m/%Y %H:%M}.",
     )
+    canvas.drawRightString(ancho - MARGEN_LATERAL, 12.5 * mm, f"Página {documento.page}")
 
     canvas.restoreState()

@@ -28,6 +28,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 
 from core.datetime_utils import SYSTEM_TIMEZONE
 from core.pdf import formatear_valor
+from core.pdf_institucional import marco_institucional
 
 # Identidad visual del SENA, la misma que usa la cabecera del sitio.
 VERDE_SENA = colors.HexColor("#39A900")
@@ -297,47 +298,5 @@ def _tabla_certificados(certs: list[dict], estilos: dict) -> list:
 
 
 def _marco(canvas, documento):
-    """Franja institucional superior y pie de página, en todas las hojas."""
-    ancho, alto = letter
-    ruta_logo = Path(__file__).resolve().parents[2] / "static" / "sena_blanco.png"
-
-    canvas.saveState()
-
-    canvas.setFillColor(VERDE_SENA)
-    canvas.rect(0, alto - ALTO_FRANJA, ancho, ALTO_FRANJA, stroke=0, fill=1)
-
-    canvas.drawImage(
-        str(ruta_logo),
-        MARGEN_LATERAL,
-        alto - ALTO_FRANJA + 5 * mm,
-        width=20 * mm,
-        height=20 * mm,
-        mask="auto",
-        preserveAspectRatio=True,
-        anchor="sw",
-    )
-
-    canvas.setFillColor(colors.white)
-    canvas.setFont("Helvetica-Bold", 19)
-    canvas.drawString(MARGEN_LATERAL + 24 * mm, alto - 13 * mm, "CertiSENA")
-    canvas.setFont("Helvetica", 9.5)
-    canvas.drawString(MARGEN_LATERAL + 24 * mm, alto - 18.5 * mm, "Servicio Nacional de Aprendizaje")
-    canvas.drawString(
-        MARGEN_LATERAL + 24 * mm,
-        alto - 23.5 * mm,
-        "Plataforma de gestión y consulta de certificados",
-    )
-
-    canvas.setStrokeColor(VERDE_SENA)
-    canvas.setLineWidth(1.2)
-    canvas.line(MARGEN_LATERAL, 17 * mm, ancho - MARGEN_LATERAL, 17 * mm)
-    canvas.setFillColor(GRIS_TEXTO)
-    canvas.setFont("Helvetica", 7.5)
-    canvas.drawString(
-        MARGEN_LATERAL,
-        12.5 * mm,
-        "Documento generado automáticamente por CertiSENA - SENA. "
-        f"Emitido el {datetime.now(SYSTEM_TIMEZONE):%d/%m/%Y %H:%M}.",
-    )
-
-    canvas.restoreState()
+    """Franja institucional y pie de página: el marco común de todos los PDF."""
+    marco_institucional(canvas, documento)

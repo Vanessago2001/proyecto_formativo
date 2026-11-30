@@ -7,24 +7,17 @@ import json
 import os
 import tempfile
 from datetime import datetime
-from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
-from xml.sax.saxutils import escape
 
 from fastapi import HTTPException, status
-from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER
-from reportlab.lib.pagesizes import letter
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core import almacen_archivos
 from core.config import settings
 from core.logger import logger
+from core.pdf_institucional import bloque_destacado, construir_pdf_institucional, texto_institucional
 from modules.certificados.firma_pades import FirmaPadesError, firmar_pdf_pades
 from modules.certificados.firma_service import FirmaService
 from modules.comite.lider_expediente import lider_de_expediente
@@ -48,71 +41,31 @@ class ComiteActaService:
 
     @staticmethod
     def _crear_pdf(datos: dict) -> bytes:
-        salida = BytesIO()
-        documento = SimpleDocTemplate(
-            salida,
-            pagesize=letter,
-            rightMargin=22 * mm,
-            leftMargin=22 * mm,
-            topMargin=20 * mm,
-            bottomMargin=20 * mm,
-            title=f"Acta del Comité - {datos['codigo']}",
-            author="CertiSENA",
-        )
-        estilos = getSampleStyleSheet()
-        titulo = ParagraphStyle(
-            "ActaTitle",
-            parent=estilos["Title"],
-            alignment=TA_CENTER,
-            textColor=colors.HexColor("#256D00"),
-            spaceAfter=12,
-        )
-        cuerpo = estilos["BodyText"]
-        cuerpo.leading = 14
-        elementos = [
-            Paragraph("ACTA DEFINITIVA DEL COMITÉ DE CERTIFICACIÓN", titulo),
-            Paragraph(f"Expediente: {escape(str(datos['codigo']))}", cuerpo),
-            Spacer(1, 8),
+        """Acta con el diseño institucional de la constancia pública."""
+        datos_expediente = [
+            ("Expediente", datos.get("codigo")),
+            ("Empresa", datos.get("empresa")),
+            ("NIT", datos.get("nit")),
+            ("Alcance", datos.get("alcance")),
+            ("Fecha de elaboración", datos.get("fecha")),
         ]
-        filas = [
-            ["Empresa", datos.get("empresa")],
-            ["NIT", datos.get("nit")],
-            ["Norma", datos.get("norma")],
-            ["Alcance", datos.get("alcance")],
-            ["Dictamen", datos.get("dictamen")],
-            ["Fecha de elaboración", datos.get("fecha")],
+        extra = [
+            ("", bloque_destacado("Norma evaluada", datos.get("norma"))),
         ]
-        tabla = Table(
-            [[Paragraph(f"<b>{escape(str(etiqueta))}</b>", cuerpo),
-              Paragraph(escape(str(valor or "No registrado")), cuerpo)]
-             for etiqueta, valor in filas],
-            colWidths=[42 * mm, 122 * mm],
-            hAlign="LEFT",
-        )
-        tabla.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F1F8ED")),
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 7),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-            ("TOPPADDING", (0, 0), (-1, -1), 6),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ]))
-        elementos.extend([tabla, Spacer(1, 12)])
-
         for titulo_seccion, contenido in datos["secciones"]:
-            elementos.append(Paragraph(escape(titulo_seccion), estilos["Heading3"]))
-            elementos.append(Paragraph(escape(str(contenido or "Sin observaciones.")), cuerpo))
-            elementos.append(Spacer(1, 8))
-
-        elementos.append(Spacer(1, 18))
-        elementos.append(Paragraph(
-            "Documento generado por CertiSENA. La firma electrónica se incorpora "
-            "al PDF cuando el líder asignado lo firma.",
-            estilos["Italic"],
-        ))
-        documento.build(elementos)
-        return salida.getvalue()
+            extra.append((str(titulo_seccion).upper(), texto_institucional(contenido or "Sin observaciones.")))
+        return construir_pdf_institucional(
+            titulo="Acta definitiva del Comité de Certificación",
+            subtitulo=f"Expediente {datos['codigo']}",
+            chip=("Dictamen del Comité", datos.get("dictamen") or "Sin dictamen"),
+            secciones=[("DATOS DEL EXPEDIENTE", datos_expediente)],
+            elementos_extra=extra,
+            nota=(
+                "Documento generado por CertiSENA. La firma electrónica se incorpora "
+                "al PDF cuando el líder asignado lo firma."
+            ),
+            nombre_archivo=f"acta-{datos['codigo']}.pdf",
+        )
 
     async def generar(self, id_solicitud: UUID, comentario: str, usuario: dict) -> dict:
         resultado = await self.db.execute(text("""

@@ -475,17 +475,16 @@ def test_el_alcance_ya_no_es_un_permiso_ni_una_ruta_de_certificados():
 
 
 def test_pdf_del_certificado_no_muestra_alcance():
-    from core import pdf as modulo_pdf
+    import modules.certificados.certificados_pdf as cert_pdf
 
     capturado = {}
-    original = modulo_pdf.construir_pdf
+    original = cert_pdf.construir_pdf_institucional
     try:
-        import modules.certificados.certificados_pdf as cert_pdf
-        cert_pdf.construir_pdf = lambda **kw: capturado.update(kw) or b"%PDF"
+        cert_pdf.construir_pdf_institucional = lambda **kw: capturado.update(kw) or b"%PDF"
         generar_pdf_certificado(_public_certificate_row())
     finally:
-        cert_pdf.construir_pdf = original
-    etiquetas = [etiqueta for etiqueta, _ in capturado["campos"]]
+        cert_pdf.construir_pdf_institucional = original
+    etiquetas = [etiqueta for _, campos in capturado["secciones"] for etiqueta, _ in campos]
     assert not any("alcance" in etiqueta.lower() for etiqueta in etiquetas)
 
 
@@ -674,11 +673,15 @@ def test_transiciones_de_estado_invalidas(actual, nuevo):
 
 
 def test_pdf_pendiente_de_firma_se_identifica_como_borrador():
+    from tests.pdf_texto import texto_pdf
+
     pdf = generar_pdf_certificado({"estado_certificado": "PENDIENTE_FIRMA"})
 
     assert pdf.startswith(b"%PDF-1.4")
-    assert b"BORRADOR DE CERTIFICADO - PENDIENTE DE FIRMA" in pdf
-    assert b"No constituye un certificado oficial" in pdf
+    texto = texto_pdf(pdf)
+    assert "BORRADOR DE CERTIFICADO - PENDIENTE DE FIRMA" in texto
+    assert "No constituye un certificado oficial" in texto
+    assert "Pendiente de firma" in texto
 
 
 def test_exportacion_de_certificados_ya_no_acepta_csv():

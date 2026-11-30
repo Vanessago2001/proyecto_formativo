@@ -1,11 +1,8 @@
 """
-Generador de PDF mínimo, construido con la librería estándar.
+Utilidades de texto para los PDF y generador simple de etiqueta y valor.
 
-Se escribe el archivo a mano para no añadir una dependencia al proyecto.
-Produce un PDF 1.4 de una página con las fuentes Helvetica y Helvetica-Bold,
-que son fuentes base del formato y no hay que incrustar.
-
-Lo usan el PDF de la solicitud (SOL-007) y la constancia pública (PUB-009).
+Desde el 30/11/2026 todos los PDF usan el diseño de la constancia pública
+(core/pdf_institucional.py); construir_pdf solo adapta la firma antigua.
 """
 
 from datetime import date, datetime
@@ -90,47 +87,6 @@ def formatear_valor(valor) -> str:
     return str(valor)
 
 
-def _contenido(
-    titulo: str,
-    subtitulo: str,
-    campos: list[tuple[str, object]],
-    pie: str,
-) -> str:
-    """Arma el flujo de operadores de texto de la página."""
-    partes: list[str] = [
-        "BT",
-        f"1 0 0 1 {MARGEN_IZQUIERDO} {ALTO_PAGINA - MARGEN_SUPERIOR} Tm",
-        f"{INTERLINEADO} TL",
-        "/F2 16 Tf",
-        f"({escapar(a_latin1(titulo))}) Tj",
-        "T*",
-        "/F1 9 Tf",
-        f"({escapar(a_latin1(subtitulo))}) Tj",
-        "T*",
-        "T*",
-    ]
-
-    for etiqueta, valor in campos:
-        partes.append("/F2 10 Tf")
-        partes.append(f"({escapar(a_latin1(str(etiqueta) + ':'))}) Tj")
-        partes.append("T*")
-        partes.append("/F1 10 Tf")
-
-        for linea in partir(formatear_valor(valor)):
-            partes.append(f"({escapar(a_latin1(linea))}) Tj")
-            partes.append("T*")
-
-        partes.append("T*")
-
-    partes.append("/F1 8 Tf")
-    for linea in partir(pie, 110):
-        partes.append(f"({escapar(a_latin1(linea))}) Tj")
-        partes.append("T*")
-    partes.append("ET")
-
-    return "\n".join(partes)
-
-
 def construir_pdf(
     titulo: str,
     subtitulo: str,
@@ -138,43 +94,19 @@ def construir_pdf(
     pie: str = "Documento generado automaticamente por el sistema CertiSENA.",
 ) -> bytes:
     """
-    Devuelve un PDF de una página como bytes listos para descargar.
+    PDF de etiqueta y valor con el diseño institucional de la constancia
+    pública (franja verde, logo del SENA, pie con fecha y página).
 
-    Se ensambla objeto por objeto y se calculan los desplazamientos reales
-    para la tabla xref, que es lo que exige el formato.
+    Se mantiene esta firma para los llamadores antiguos; los documentos nuevos
+    deben usar core.pdf_institucional.construir_pdf_institucional, que admite
+    secciones, recuadro de estado y bloques destacados.
     """
-    contenido = _contenido(titulo, subtitulo, campos, pie).encode("latin-1")
+    # Import local: core.pdf_institucional importa formatear_valor de aquí.
+    from core.pdf_institucional import construir_pdf_institucional
 
-    objetos = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
-            b"<< /Type /Page /Parent 2 0 R "
-            b"/MediaBox [0 0 %d %d] "
-            b"/Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> "
-            b"/Contents 4 0 R >>" % (ANCHO_PAGINA, ALTO_PAGINA)
-        ),
-        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(contenido), contenido),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-    ]
-
-    salida = bytearray(b"%PDF-1.4\n")
-    desplazamientos: list[int] = []
-
-    for numero, cuerpo in enumerate(objetos, start=1):
-        desplazamientos.append(len(salida))
-        salida += b"%d 0 obj\n" % numero + cuerpo + b"\nendobj\n"
-
-    inicio_xref = len(salida)
-    total = len(objetos) + 1
-
-    salida += b"xref\n0 %d\n" % total
-    salida += b"0000000000 65535 f \n"
-    for desplazamiento in desplazamientos:
-        salida += b"%010d 00000 n \n" % desplazamiento
-
-    salida += b"trailer\n<< /Size %d /Root 1 0 R >>\n" % total
-    salida += b"startxref\n%d\n%%%%EOF\n" % inicio_xref
-
-    return bytes(salida)
+    return construir_pdf_institucional(
+        titulo=titulo,
+        subtitulo=subtitulo,
+        secciones=[("", campos)],
+        nota=pie,
+    )

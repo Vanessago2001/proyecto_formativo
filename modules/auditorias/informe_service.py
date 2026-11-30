@@ -18,7 +18,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.pdf import construir_pdf
+from core.pdf_institucional import bloque_destacado, construir_pdf_institucional
 from modules.auditorias.auditoria_service import AuditoriaService
 from modules.auditorias.evaluacion_service import EvaluacionService
 from modules.auditorias.hallazgo_service import HallazgoService
@@ -282,14 +282,13 @@ class InformeService:
         evaluacion = contenido.get("evaluacion", {})
         jornadas = contenido.get("jornadas", {})
 
-        campos = [
+        auditada = [
             ("Radicado de la solicitud", solicitud.get("radicado")),
             ("Empresa auditada", empresa.get("nombre")),
             ("NIT", empresa.get("nit")),
-            ("Norma evaluada", solicitud.get("norma")),
             ("Alcance", solicitud.get("alcance")),
-            ("Version del informe", informe["version"]),
-            ("Estado", informe["estado"]),
+        ]
+        resultado = [
             ("Requisitos evaluados", f"{evaluacion.get('evaluados', 0)} de {evaluacion.get('requisitos', 0)}"),
             ("No conformidades mayores", hallazgos.get("no_conformidades_mayores", 0)),
             ("No conformidades menores", hallazgos.get("no_conformidades_menores", 0)),
@@ -297,14 +296,27 @@ class InformeService:
             ("Oportunidades de mejora", hallazgos.get("oportunidades_de_mejora", 0)),
             ("Jornadas en campo", jornadas.get("total")),
             ("Horas en campo", jornadas.get("horas_en_campo")),
+        ]
+        trazabilidad = [
+            ("Versión del informe", informe["version"]),
+            ("Estado", informe["estado"]),
             ("Hash del documento", informe.get("hash_documento") or "Sin finalizar"),
             ("Firmado por", informe.get("firma_digital") or "Sin firmar"),
         ]
 
-        contenido_pdf = construir_pdf(
-            titulo="CertiSENA - Informe de auditoria",
-            subtitulo=str(empresa.get("nombre") or "Auditoria"),
-            campos=campos,
+        nombre_empresa = str(empresa.get("nombre") or "Auditoría")
+        contenido_pdf = construir_pdf_institucional(
+            titulo="Informe de auditoría",
+            subtitulo=f"{nombre_empresa} · NIT {empresa.get('nit')}" if empresa.get("nit") else nombre_empresa,
+            chip=("Estado del informe", informe["estado"]),
+            secciones=[
+                ("EMPRESA Y SOLICITUD AUDITADA", auditada),
+                ("", bloque_destacado("Norma evaluada", solicitud.get("norma"))),
+                ("RESULTADO DE LA EVALUACIÓN", resultado),
+                ("TRAZABILIDAD DEL DOCUMENTO", trazabilidad),
+            ],
+            nota="Informe generado por CertiSENA a partir de la evaluación, los hallazgos y las jornadas registradas.",
+            nombre_archivo="informe-auditoria.pdf",
         )
         nombre = f"informe-auditoria-{solicitud.get('radicado') or informe['version']}.pdf"
         return contenido_pdf, nombre

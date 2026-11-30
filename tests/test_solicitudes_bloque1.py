@@ -526,10 +526,10 @@ def test_el_listado_filtra_por_estado(app, cliente, sesion):
 # ============================================================
 
 def _texto_del_pdf(pdf: bytes) -> str:
-    """Extrae las cadenas visibles del flujo de contenido del PDF."""
-    flujo = re.search(rb"stream\n(.*?)\nendstream", pdf, re.S).group(1)
-    literales = re.findall(r"\((.*?)\) Tj", flujo.decode("latin-1"))
-    return "\n".join(l.replace("\\(", "(").replace("\\)", ")") for l in literales)
+    """Texto visible del PDF (diseño institucional, flujos comprimidos)."""
+    from tests.pdf_texto import texto_pdf
+
+    return texto_pdf(pdf)
 
 
 def test_el_pdf_muestra_nombres_y_no_identificadores_internos():
@@ -578,8 +578,12 @@ def test_el_pdf_muestra_nombres_y_no_identificadores_internos():
         )
 
 
-def test_el_pdf_traduce_la_puntuacion_que_latin1_no_cubre():
-    """Un guion largo copiado desde Word no puede acabar como '?'."""
+def test_el_pdf_conserva_la_puntuacion_tipografica():
+    """Un guion largo copiado desde Word no puede acabar como '?'.
+
+    Con el diseño institucional (reportlab, WinAnsi) la raya, las comillas
+    tipográficas y los puntos suspensivos se imprimen tal cual.
+    """
     from modules.solicitudes.solicitud_pdf import generar_pdf_solicitud
 
     texto = _texto_del_pdf(generar_pdf_solicitud({
@@ -602,9 +606,9 @@ def test_el_pdf_traduce_la_puntuacion_que_latin1_no_cubre():
         "motivo_cancelacion": None,
     }))
 
-    assert "Calidad - Requisitos" in texto
-    assert '"tipograficas"' in texto
-    assert "puntos..." in texto
+    assert "Calidad — Requisitos" in texto
+    assert "“tipograficas”" in texto
+    assert "puntos…" in texto
     assert "?" not in texto
 
 

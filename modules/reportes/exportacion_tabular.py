@@ -169,18 +169,25 @@ def generar_pdf_tabla(
     *,
     subtitulo: str | None = None,
 ) -> bytes:
-    """PDF horizontal con la franja institucional y la tabla paginada."""
+    """PDF horizontal con el diseño de la constancia pública y la tabla paginada."""
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import landscape, letter
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    from core.pdf_institucional import GRIS_LINEA, GRIS_TEXTO, VERDE_OSCURO, VERDE_SENA, VERDE_SUAVE
+    from core.pdf_institucional import (
+        ALTO_FRANJA,
+        GRIS_LINEA,
+        GRIS_TEXTO,
+        MARGEN_LATERAL,
+        VERDE_OSCURO,
+        VERDE_SUAVE,
+        marco_institucional,
+    )
 
     tamano = landscape(letter)
-    margen = 12 * mm
-    alto_franja = 18 * mm
+    margen = MARGEN_LATERAL
     ancho_util = tamano[0] - 2 * margen
 
     estilo_titulo = ParagraphStyle("ExpTitulo", fontName="Helvetica-Bold", fontSize=14, leading=17, textColor=VERDE_OSCURO)
@@ -219,33 +226,17 @@ def generar_pdf_tabla(
     historia.append(Paragraph(escape(f"Generado el {generado} · {len(filas)} registro(s)"), estilo_sub))
     historia.extend([Spacer(1, 4 * mm), tabla])
 
-    def marco(canvas, documento):
-        ancho, alto = tamano
-        canvas.saveState()
-        canvas.setFillColor(VERDE_SENA)
-        canvas.rect(0, alto - alto_franja, ancho, alto_franja, stroke=0, fill=1)
-        canvas.setFillColor(colors.white)
-        canvas.setFont("Helvetica-Bold", 15)
-        canvas.drawString(margen, alto - 11 * mm, "CertiSENA")
-        canvas.setFont("Helvetica", 8.5)
-        canvas.drawString(margen + 32 * mm, alto - 11 * mm, "Servicio Nacional de Aprendizaje")
-        canvas.setFillColor(GRIS_TEXTO)
-        canvas.setFont("Helvetica", 7.5)
-        canvas.drawString(margen, 8 * mm, f"Documento generado por CertiSENA - SENA el {generado}.")
-        canvas.drawRightString(ancho - margen, 8 * mm, f"Página {documento.page}")
-        canvas.restoreState()
-
     salida = BytesIO()
     SimpleDocTemplate(
         salida,
         pagesize=tamano,
         leftMargin=margen,
         rightMargin=margen,
-        topMargin=alto_franja + 6 * mm,
-        bottomMargin=15 * mm,
+        topMargin=ALTO_FRANJA + 8 * mm,
+        bottomMargin=24 * mm,
         title=titulo,
         author="CertiSENA - SENA",
-    ).build(historia, onFirstPage=marco, onLaterPages=marco)
+    ).build(historia, onFirstPage=marco_institucional, onLaterPages=marco_institucional)
     return salida.getvalue()
 
 
