@@ -279,8 +279,11 @@
             </div>
             <button id="firmasActualizar" class="comite-button secondary btn btn-secundario" type="button">Actualizar</button>
           </div>
+          <p id="firmaOlvidoWrap" class="comite-muted" hidden style="margin:0 0 8px;">
+            <button id="firmaOlvido" class="comite-button secondary btn btn-secundario btn-sm" type="button">¿Olvidó su contraseña de firma?</button>
+          </p>
           <form id="firmaConfigForm" class="firma-config" hidden>
-            <strong>Antes de firmar, cree su contraseña de firma</strong>
+            <strong id="firmaConfigTitulo">Antes de firmar, cree su contraseña de firma</strong>
             <p class="comite-muted">Es distinta a la de inicio de sesión y solo usted la conoce. Se la pedirá cada vez que firme.</p>
             <div class="firma-config-campos">
               <label>Contraseña de inicio de sesión<input id="firmaLogin" type="password" autocomplete="current-password" required></label>
@@ -409,6 +412,15 @@
         const response = await fetch(path, requestOptions);
         const type = response.headers.get("content-type") || "";
         const body = type.includes("json") ? await response.json().catch(() => null) : null;
+        // Un 401 por contraseña (firma, confirmación) NO cierra la sesión:
+        // se muestra el mensaje y el usuario sigue en la pantalla. Solo se
+        // sale cuando el 401 es de la sesión (token vencido, usuario inactivo).
+        const detalle401 = body && typeof body.detail === "string" ? body.detail : "";
+        if (response.status === 401 && /contrase/i.test(detalle401)) {
+          const error = new Error(detalle401);
+          error.status = 401;
+          throw error;
+        }
         if (response.status === 401) {
           localStorage.clear();
           window.location.href = "/login";
@@ -1489,6 +1501,8 @@
         try {
           const pendientes = await cargarPendientesDeFirma();
           $("#firmaConfigForm").hidden = firmaConfigurada;
+          $("#firmaOlvidoWrap").hidden = !firmaConfigurada;
+          $("#firmaConfigTitulo").textContent = "Antes de firmar, cree su contraseña de firma";
           renderActasLider(state.actasLider || []);
           renderRefirmas(state.porRefirmar || []);
           if (!pendientes.length) {
@@ -1511,6 +1525,19 @@
         } catch (error) {
           $("#firmasContent").textContent = error.message;
         }
+      }
+
+      // Error junto al formulario de la fila (además del aviso general).
+      function errorEnFila(formulario, mensaje) {
+        let nota = formulario.parentElement.querySelector(".firma-error");
+        if (!nota) {
+          nota = document.createElement("p");
+          nota.className = "firma-error";
+          nota.setAttribute("role", "alert");
+          nota.style.cssText = "color:#b42318;font-size:12px;margin:4px 0 0;max-width:320px;";
+          formulario.insertAdjacentElement("afterend", nota);
+        }
+        nota.textContent = mensaje || "";
       }
 
       function renderRefirmas(lista) {
@@ -1548,6 +1575,7 @@
           showFeedback("Certificado firmado de nuevo: su PDF ya tiene el diseño institucional.", "success");
         } catch (error) {
           showFeedback(error.message, "error");
+          errorEnFila(formulario, error.message);
           boton.disabled = false;
         } finally {
           campo.value = "";
@@ -1612,6 +1640,7 @@
           await loadFirmas();
         } catch (error) {
           showFeedback(error.message, "error");
+          errorEnFila(formulario, error.message);
           boton.disabled = false;
         } finally {
           campo.value = "";
@@ -1680,6 +1709,14 @@
         }
       });
       $("#firmasActualizar").addEventListener("click", loadFirmas);
+      // Contraseña de firma olvidada: se crea una nueva confirmando la de
+      // inicio de sesión (mismo POST /certificados/firma/configurar).
+      $("#firmaOlvido").addEventListener("click", () => {
+        $("#firmaConfigTitulo").textContent = "Cree una nueva contraseña de firma";
+        $("#firmaConfigForm").hidden = false;
+        $("#firmaOlvidoWrap").hidden = true;
+        $("#firmaLogin").focus();
+      });
 
       document.querySelectorAll(".comite-nav-link").forEach((link) => link.addEventListener("click", () => showView(link.dataset.view)));
 

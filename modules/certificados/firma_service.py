@@ -60,7 +60,9 @@ class FirmaService:
         ), {"id_usuario": id_usuario})
         cuenta = resultado.mappings().first()
         if not cuenta or not verify_password(password_login, cuenta["contrasena"]):
-            raise HTTPException(status_code=401, detail="La contraseña de inicio de sesión no es correcta.")
+            # 403 y no 401: el 401 significa "sesión vencida" y las pantallas
+            # cierran la sesión al recibirlo (30/11/2026).
+            raise HTTPException(status_code=403, detail="La contraseña de inicio de sesión no es correcta.")
         valida, mensaje = validar_password_segura(password_firma)
         if not valida:
             raise HTTPException(status_code=422, detail=mensaje.replace("La contraseña", "La contraseña de firma", 1))
@@ -127,7 +129,17 @@ class FirmaService:
                 WHERE id_usuario = :id_usuario;
             """), {"id_usuario": id_usuario, "maximo": MAX_INTENTOS, "minutos": MINUTOS_BLOQUEO})
             await self.db.commit()
-            raise HTTPException(status_code=401, detail="La contraseña de firma no es correcta.")
+            restantes = max(0, MAX_INTENTOS - (int(fila["intentos_fallidos"] or 0) + 1))
+            aviso = (
+                f" Le quedan {restantes} intento(s) antes de que la firma se bloquee {MINUTOS_BLOQUEO} minutos."
+                if restantes else f" La firma quedó bloqueada {MINUTOS_BLOQUEO} minutos."
+            )
+            # 403 y no 401: el 401 significa "sesión vencida" y las pantallas
+            # cierran la sesión al recibirlo (30/11/2026).
+            raise HTTPException(
+                status_code=403,
+                detail="La contraseña de firma no es correcta (es la que creó para firmar, no la de inicio de sesión)." + aviso,
+            )
         await self.db.execute(text("""
             UPDATE firma_usuario SET intentos_fallidos = 0, bloqueada_hasta = NULL
             WHERE id_usuario = :id_usuario;

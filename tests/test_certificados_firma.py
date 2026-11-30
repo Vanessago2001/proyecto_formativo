@@ -61,7 +61,7 @@ def test_verificar_rechaza_contrasena_incorrecta_y_cuenta_el_intento():
     db = FakeDatabase(_fila_firma(), [])
     with pytest.raises(HTTPException) as error:
         asyncio.run(FirmaService(db).verificar(USUARIO, "otra-cosa"))
-    assert error.value.status_code == 401
+    assert error.value.status_code == 403
     assert db.commits == 1
     assert "intentos_fallidos + 1" in str(db.executions[1][0][0])
 
@@ -82,7 +82,7 @@ def test_configurar_exige_contrasena_de_inicio_correcta():
     db = FakeDatabase({"contrasena": hash_password("Login#2026x")})
     with pytest.raises(HTTPException) as error:
         asyncio.run(FirmaService(db).configurar(USUARIO, "incorrecta", "Firma#2026x"))
-    assert error.value.status_code == 401
+    assert error.value.status_code == 403
 
 
 def test_configurar_guarda_hash_y_devuelve_qr():
