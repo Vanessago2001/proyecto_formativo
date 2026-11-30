@@ -589,6 +589,8 @@ def test_firma_pades_usa_el_p12_del_lider_y_devuelve_huellas(tmp_path, monkeypat
     assert resultado["huella_firmante"] == huella_certificado
     parametros_actualizacion = db.executions[3][0][1]
     assert parametros_actualizacion["huella_firmante"] == huella_certificado
+    # 30/11/2026: al firmarse queda publicado en la consulta pública.
+    assert "publico_certificado = TRUE" in str(db.executions[3][0][0])
     assert parametros_actualizacion["huella_pdf"] == hashlib.sha256(archivo_final.read_bytes()).hexdigest()
     assert db.commits == 1
 

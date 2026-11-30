@@ -697,7 +697,9 @@ class CertificadosService:
                     huella_pdf = :huella_pdf,
                     codigo_hash = COALESCE(codigo_hash, :codigo_hash),
                     url_certificado = :url_certificado,
-                    publico_certificado = FALSE
+                    -- 30/11/2026: firmado y vigente = visible en la consulta
+                    -- pública. Se puede retirar del portal con CER-022.
+                    publico_certificado = TRUE
                 WHERE id_certificado = :id_certificado;
             """), {
                 "estado": ESTADO_VIGENTE,
@@ -717,7 +719,7 @@ class CertificadosService:
                 ESTADO_PENDIENTE_FIRMA,
                 ESTADO_VIGENTE,
                 usuario,
-                f"Firma digital PAdES aplicada. Huella SHA-256: {huella_pdf}.",
+                f"Firma digital PAdES aplicada y certificado publicado en la consulta pública. Huella SHA-256: {huella_pdf}.",
             )
             await self.db.commit()
         except Exception:
