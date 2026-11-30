@@ -55,12 +55,20 @@ def _cargar_firmante(id_usuario: UUID | str, correo_usuario: str):
     clave_id = str(id_usuario)
     password = claves.get(clave_id)
     if not isinstance(password, str) or not password:
-        raise FirmaPadesError("No hay contraseña PKCS#12 configurada para el líder asignado.")
+        raise FirmaPadesError(
+            "Este computador no tiene configurado el certificado digital (.p12) del líder asignado. "
+            "Para pruebas, ejecute: python -m modules.scripts.configurar_firma_prueba --todos-comite "
+            "y reinicie el programa."
+        )
 
     directorio = Path(directorio_configurado).expanduser().resolve()
     archivo = (directorio / f"{clave_id}.p12").resolve()
     if archivo.parent != directorio or not archivo.is_file():
-        raise FirmaPadesError("No se encontró el PKCS#12 del líder asignado.")
+        raise FirmaPadesError(
+            "No se encontró en este computador el certificado digital (.p12) del líder asignado "
+            f"(carpeta {directorio}). Para pruebas, ejecute: python -m modules.scripts.configurar_firma_prueba "
+            "--todos-comite y reinicie el programa."
+        )
 
     try:
         contenido = archivo.read_bytes()
