@@ -293,6 +293,13 @@
           <div id="firmasActas" class="comite-history-content">Cargando...</div>
           <h4>Certificados</h4>
           <div id="firmasContent" class="comite-history-content">Cargando...</div>
+          <div id="refirmasBloque" hidden>
+            <h4>Certificados para actualizar al diseño nuevo</h4>
+            <p class="comite-muted">Estos certificados vigentes se firmaron antes del diseño institucional del PDF.
+              Al volver a firmarlos se reemplaza el PDF por el nuevo diseño; no cambian el código, las fechas,
+              el estado ni la publicación.</p>
+            <div id="refirmasContent" class="comite-history-content"></div>
+          </div>
         </section>
       </section>
     </div>
@@ -1319,6 +1326,10 @@
 
       function fechaLegible(valor) {
         if (!valor) return "--";
+        // Una fecha sin hora ("2029-11-17") es un día del calendario: se
+        // muestra tal cual; con new Date se leía en UTC y salía el día anterior.
+        var soloFecha = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(valor));
+        if (soloFecha) return soloFecha[3] + "/" + soloFecha[2] + "/" + soloFecha[1];
         var f = new Date(valor);
         return isNaN(f) ? String(valor) : f.toLocaleString("es-CO", {
           day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
@@ -1446,6 +1457,8 @@
         ]);
         firmaConfigurada = Boolean(estadoFirma && estadoFirma.configurada);
         state.pendientesFirma = (certificados || []).filter((c) => String(c.estado_certificado || "").trim().toUpperCase() === "PENDIENTE_FIRMA");
+        // Vigentes firmados antes del diseño institucional del PDF (30/11/2026).
+        state.porRefirmar = (certificados || []).filter((c) => c.requiere_refirma === true);
         // Actas del líder: expedientes decididos de los que es líder y cuya
         // acta falta generar o firmar (con cualquier filtro de la lista).
         let actas = [];
@@ -1457,7 +1470,8 @@
         const porGenerar = actas.filter((x) => x.lider_acta_por_generar).length;
         const porFirmar = actas.filter((x) => x.lider_acta_por_firmar).length;
         const n = state.pendientesFirma.length;
-        const total = n + porGenerar + porFirmar;
+        const r = state.porRefirmar.length;
+        const total = n + porGenerar + porFirmar + r;
         $("#firmasNav").textContent = "Pendientes de firma" + (total ? " (" + total + ")" : "");
         $("#avisoFirmas").hidden = !total;
         const partes = [];
@@ -1465,6 +1479,7 @@
           partes.push("Tienes " + (porGenerar + porFirmar) + ((porGenerar + porFirmar) === 1 ? " acta" : " actas") + " por generar/firmar (" + porGenerar + " por generar, " + porFirmar + " por firmar)");
         }
         if (n) partes.push((partes.length ? "y " : "Tienes ") + n + (n === 1 ? " certificado pendiente" : " certificados pendientes") + " de firma");
+        if (r) partes.push((partes.length ? "y " : "Tienes ") + r + (r === 1 ? " certificado vigente" : " certificados vigentes") + " para volver a firmar con el diseño nuevo del PDF");
         $("#avisoFirmasTexto").textContent = partes.join(" ") + (partes.length ? "." : "");
         return state.pendientesFirma;
       }
@@ -1475,6 +1490,7 @@
           const pendientes = await cargarPendientesDeFirma();
           $("#firmaConfigForm").hidden = firmaConfigurada;
           renderActasLider(state.actasLider || []);
+          renderRefirmas(state.porRefirmar || []);
           if (!pendientes.length) {
             $("#firmasContent").innerHTML = '<div class="comite-table-empty">No tiene certificados pendientes de firma.</div>';
             return;
@@ -1496,6 +1512,47 @@
           $("#firmasContent").textContent = error.message;
         }
       }
+
+      function renderRefirmas(lista) {
+        $("#refirmasBloque").hidden = !lista.length;
+        if (!lista.length) { $("#refirmasContent").innerHTML = ""; return; }
+        $("#refirmasContent").innerHTML = '<div class="comite-table-wrap"><table><thead><tr>' +
+          "<th>Certificado</th><th>Empresa</th><th>Norma</th><th>Vence</th><th>Firma</th>" +
+          "</tr></thead><tbody>" +
+          lista.map((c) => "<tr>" +
+            "<td><strong>" + escapeHtml(c.codigo_verificacion || "--") + "</strong><br><span class=\"comite-muted\">" + escapeHtml(c.numero_radicado || "") + "</span></td>" +
+            "<td>" + escapeHtml(c.empresa || "--") + "<br><span class=\"comite-muted\">NIT " + escapeHtml(c.nit || "") + "</span></td>" +
+            "<td>" + escapeHtml(c.norma_codigo || "--") + "</td>" +
+            "<td>" + escapeHtml(fechaLegible(c.fecha_vencimiento)) + "</td>" +
+            '<td><form class="firma-fila" data-refirmar="' + escapeHtml(c.id_certificado) + '">' +
+            '<input type="password" placeholder="Contraseña de firma" aria-label="Contraseña de firma para volver a firmar ' + escapeHtml(c.codigo_verificacion || "") + '" autocomplete="off" required' + (firmaConfigurada ? "" : " disabled") + ">" +
+            '<button class="comite-button primary btn btn-primario btn-sm" type="submit"' + (firmaConfigurada ? "" : " disabled") + ">Volver a firmar</button>" +
+            "</form></td></tr>").join("") +
+          "</tbody></table></div>";
+      }
+
+      $("#refirmasContent").addEventListener("submit", async (evento) => {
+        const formulario = evento.target.closest("[data-refirmar]");
+        if (!formulario) return;
+        evento.preventDefault();
+        const campo = formulario.querySelector("input");
+        const boton = formulario.querySelector("button");
+        boton.disabled = true;
+        try {
+          await api("/certificados/" + encodeURIComponent(formulario.dataset.refirmar) + "/refirmar", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password_firma: campo.value })
+          });
+          await loadFirmas();
+          showFeedback("Certificado firmado de nuevo: su PDF ya tiene el diseño institucional.", "success");
+        } catch (error) {
+          showFeedback(error.message, "error");
+          boton.disabled = false;
+        } finally {
+          campo.value = "";
+        }
+      });
 
       function renderActasLider(actas) {
         if (!actas.length) {

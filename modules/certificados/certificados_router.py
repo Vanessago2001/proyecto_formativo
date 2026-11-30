@@ -347,6 +347,21 @@ async def firmar_certificado(
     return await service.firmar_con_lider_asignado(id_certificado, usuario, firma)
 
 
+@router.post("/{id_certificado}/refirmar", summary="CER-010 · Volver a firmar con el diseño actual")
+async def refirmar_certificado(
+    id_certificado: UUID,
+    datos: CertificadoFirmar,
+    usuario: dict = Depends(requiere_firma_lider_o_permiso()),
+    db: AsyncSession = Depends(get_db),
+):
+    """Re-firma un certificado VIGENTE para actualizar su PDF al diseño
+    institucional. Solo el líder asignado; conserva código, fechas y estado."""
+    service = CertificadosService(db)
+    await service.validar_lider_asignado(id_certificado, usuario, refirmar=True)
+    firma = await FirmaService(db).verificar(usuario, datos.password_firma)
+    return await service.firmar_con_lider_asignado(id_certificado, usuario, firma, refirmar=True)
+
+
 @router.post("/{id_certificado}/reenviar", summary="CER-013 · Reenviar certificado por correo")
 async def reenviar_certificado(
     id_certificado: UUID,

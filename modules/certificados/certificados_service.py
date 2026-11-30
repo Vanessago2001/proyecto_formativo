@@ -27,6 +27,11 @@ def clave_pdf_firmado(id_certificado) -> str:
 
 
 ESTADO_PENDIENTE_FIRMA = "PENDIENTE_FIRMA"
+# Desde esta fecha el PDF firmado sale con el diseño de la constancia pública.
+# Los vigentes firmados antes pueden re-firmarse (refirmar=True) para
+# actualizar su PDF sin cambiar código, fechas ni estado.
+FECHA_DISENO_INSTITUCIONAL = date(2026, 11, 30)
+MOTIVO_REFIRMA = "PDF re-firmado con el diseño institucional"
 ESTADO_VIGENTE = "VIGENTE"
 ESTADO_SUSPENDIDO = "SUSPENDIDO"
 ESTADOS_VISIBLES_PUBLICOS = {ESTADO_VIGENTE}
@@ -190,6 +195,11 @@ class CertificadosService:
             return [dict(fila) for fila in resultado.mappings().all()]
 
         filtro_lider = ""
+        params.update({
+            "id_usuario_refirma": str(usuario.get("id_usuario") or ""),
+            "fecha_diseno": FECHA_DISENO_INSTITUCIONAL,
+            "motivo_refirma": MOTIVO_REFIRMA + "%",
+        })
         if es_usuario_comite(usuario):
             # El Comité consulta los certificados expedidos (vigentes,
             # suspendidos y cancelados, CER-011); cada líder ve además los
@@ -246,6 +256,21 @@ class CertificadosService:
                     SELECT 1 FROM asignacion_lider_comite sl
                     WHERE sl.id_asignacion = c.id_asignacion_lider AND sl.fecha_fin IS NULL
                 )) AS sin_lider,
+                -- Vigente firmado antes del diseño institucional y cuyo líder
+                -- vigente es quien consulta: puede volver a firmarlo.
+                (TRIM(UPPER(c.estado_certificado)) = 'VIGENTE'
+                 AND c.fecha_vencimiento >= CURRENT_DATE
+                 AND EXISTS (
+                    SELECT 1 FROM asignacion_lider_comite rl
+                    WHERE rl.id_asignacion = c.id_asignacion_lider AND rl.fecha_fin IS NULL
+                      AND rl.id_usuario::TEXT = :id_usuario_refirma
+                 )
+                 AND NOT EXISTS (
+                    SELECT 1 FROM historial_certificado hr
+                    WHERE hr.id_certificado = c.id_certificado
+                      AND hr.fecha >= :fecha_diseno
+                      AND (hr.motivo LIKE 'Firma digital PAdES%' OR hr.motivo LIKE :motivo_refirma)
+                 )) AS requiere_refirma,
                 e.nombre AS empresa, e.nit, n.codigo AS norma_codigo,
                 -- Ubicación (filtros de ciudad, departamento y país): la ciudad
                 -- de la empresa y las de las sedes incluidas en la solicitud.
@@ -294,7 +319,7 @@ class CertificadosService:
         return lider
 
     async def validar_lider_asignado(
-        self, id_certificado: UUID, usuario: dict
+        self, id_certificado: UUID, usuario: dict, refirmar: bool = False
     ) -> None:
         resultado = await self.db.execute(text("""
             SELECT TRIM(c.estado_certificado) AS estado_certificado, u.id_usuario, r.id_rol AS id_rol_comite
@@ -314,7 +339,10 @@ class CertificadosService:
         certificado = resultado.mappings().first()
         if not certificado:
             raise HTTPException(status_code=404, detail="Certificado no encontrado.")
-        if str(certificado["estado_certificado"]).strip().upper() != ESTADO_PENDIENTE_FIRMA:
+        estado = str(certificado["estado_certificado"]).strip().upper()
+        if refirmar and estado != ESTADO_VIGENTE:
+            raise HTTPException(status_code=409, detail="Solo se puede volver a firmar un certificado vigente.")
+        if not refirmar and estado != ESTADO_PENDIENTE_FIRMA:
             raise HTTPException(status_code=409, detail="El certificado ya no está pendiente de firma.")
         if not certificado["id_usuario"]:
             raise HTTPException(
@@ -361,13 +389,36 @@ class CertificadosService:
                    (SELECT COUNT(*) FROM asignacion_lider_comite a
                     WHERE a.fecha_fin IS NULL
                       AND (to_jsonb(a)->>'id_solicitud') IS NOT NULL
-                      AND a.id_usuario::TEXT = :id_usuario) AS expedientes;
-        """), {"id_usuario": str(usuario.get("id_usuario") or "")})
+                      AND a.id_usuario::TEXT = :id_usuario) AS expedientes,
+                   -- Certificados que esta persona debe firmar o volver a
+                   -- firmar con una asignación vigente (aunque sea anterior al
+                   -- modo por expediente): también la hacen líder en la vista.
+                   (SELECT COUNT(*) FROM certificado c
+                    JOIN asignacion_lider_comite a
+                      ON a.id_asignacion = c.id_asignacion_lider AND a.fecha_fin IS NULL
+                    WHERE a.id_usuario::TEXT = :id_usuario
+                      AND (TRIM(UPPER(c.estado_certificado)) = 'PENDIENTE_FIRMA'
+                           OR (TRIM(UPPER(c.estado_certificado)) = 'VIGENTE'
+                               AND c.fecha_vencimiento >= CURRENT_DATE
+                               AND NOT EXISTS (
+                                   SELECT 1 FROM historial_certificado hr
+                                   WHERE hr.id_certificado = c.id_certificado
+                                     AND hr.fecha >= :fecha_diseno
+                                     AND (hr.motivo LIKE 'Firma digital PAdES%'
+                                          OR hr.motivo LIKE :motivo_refirma))))) AS certificados;
+        """), {
+            "id_usuario": str(usuario.get("id_usuario") or ""),
+            "fecha_diseno": FECHA_DISENO_INSTITUCIONAL,
+            "motivo_refirma": MOTIVO_REFIRMA + "%",
+        })
         fila = resultado.mappings().first() or {}
         por_expediente = bool(fila.get("por_expediente"))
         expedientes = int(fila.get("expedientes") or 0)
+        certificados_por_firmar = int(fila.get("certificados") or 0)
         es_lider_global = bool(lider and str(lider["id_usuario"]) == str(usuario.get("id_usuario")))
-        es_persona_asignada = expedientes > 0 if por_expediente else es_lider_global
+        es_persona_asignada = (
+            (expedientes > 0 or certificados_por_firmar > 0) if por_expediente else es_lider_global
+        )
         rol = _normalize_role_name(usuario.get("role_name"))
         if lider and rol not in {"admin"} and not es_lider_global:
             lider = {"nombre": lider["nombre"]}
@@ -620,8 +671,14 @@ class CertificadosService:
         )
 
     async def firmar_con_lider_asignado(
-        self, id_certificado: UUID, usuario: dict, firma: dict | None = None
+        self, id_certificado: UUID, usuario: dict, firma: dict | None = None, refirmar: bool = False
     ) -> dict:
+        """Firma (PAdES) el certificado pendiente con el líder asignado.
+
+        `refirmar=True` vuelve a firmar un certificado VIGENTE para actualizar
+        su PDF al diseño actual: conserva la fecha de emisión, el estado y la
+        publicación; solo cambian el archivo y sus huellas.
+        """
         await self.db.execute(text("SELECT pg_advisory_xact_lock(76139521, 11);"))
         resultado = await self.db.execute(text("""
             SELECT TRIM(c.estado_certificado) AS estado_certificado, c.id_asignacion_lider,
@@ -645,7 +702,10 @@ class CertificadosService:
                 status_code=409,
                 detail="El certificado no tiene una asignación de líder activa.",
             )
-        if str(asignacion["estado_certificado"]).strip().upper() != ESTADO_PENDIENTE_FIRMA:
+        estado_actual = str(asignacion["estado_certificado"]).strip().upper()
+        if refirmar and estado_actual != ESTADO_VIGENTE:
+            raise HTTPException(status_code=409, detail="Solo se puede volver a firmar un certificado vigente.")
+        if not refirmar and estado_actual != ESTADO_PENDIENTE_FIRMA:
             raise HTTPException(status_code=409, detail="El certificado ya no está pendiente de firma.")
         if str(asignacion["id_lider"]) != str(usuario.get("id_usuario")):
             raise HTTPException(
@@ -654,10 +714,13 @@ class CertificadosService:
             )
 
         certificado = await self._obtener(id_certificado)
+        if refirmar and not certificado_esta_vigente(certificado):
+            raise HTTPException(status_code=409, detail="Solo se puede volver a firmar un certificado vigente.")
+        fecha_emision = (certificado.get("fecha_emision") if refirmar else None) or date.today()
         datos_pdf = {
             **certificado,
             "estado_certificado": ESTADO_VIGENTE,
-            "fecha_emision": date.today(),
+            "fecha_emision": fecha_emision,
             "nombre_firmante": asignacion["nombre_lider"],
         }
         pdf_borrador = generar_pdf_certificado(datos_pdf, modo="firma")
@@ -677,6 +740,8 @@ class CertificadosService:
         descriptor, archivo_temporal = tempfile.mkstemp(
             prefix=f"{id_certificado}-", suffix=".pdf.tmp", dir=directorio
         )
+        # Al re-firmar ya existe un PDF válido: si algo falla se restaura.
+        pdf_anterior = archivo_final.read_bytes() if refirmar and archivo_final.exists() else None
         try:
             with os.fdopen(descriptor, "wb") as archivo:
                 archivo.write(pdf_firmado)
@@ -691,7 +756,7 @@ class CertificadosService:
             await self.db.execute(text("""
                 UPDATE certificado
                 SET estado_certificado = :estado,
-                    fecha_emision = CURRENT_DATE,
+                    fecha_emision = :fecha_emision,
                     id_firmante = :id_firmante,
                     huella_firmante = :huella_firmante,
                     huella_pdf = :huella_pdf,
@@ -699,10 +764,13 @@ class CertificadosService:
                     url_certificado = :url_certificado,
                     -- 30/11/2026: firmado y vigente = visible en la consulta
                     -- pública. Se puede retirar del portal con CER-022.
-                    publico_certificado = TRUE
+                    -- Al re-firmar se respeta si estaba retirado del portal.
+                    publico_certificado = CASE WHEN :refirmar THEN publico_certificado ELSE TRUE END
                 WHERE id_certificado = :id_certificado;
             """), {
                 "estado": ESTADO_VIGENTE,
+                "fecha_emision": fecha_emision,
+                "refirmar": refirmar,
                 "id_firmante": str(asignacion["id_lider"]),
                 "huella_firmante": huella_certificado,
                 "huella_pdf": huella_pdf,
@@ -716,15 +784,19 @@ class CertificadosService:
                 await FirmaService(self.db).registrar_firma(id_certificado, certificado, firma)
             await self._registrar_historial(
                 id_certificado,
-                ESTADO_PENDIENTE_FIRMA,
+                ESTADO_VIGENTE if refirmar else ESTADO_PENDIENTE_FIRMA,
                 ESTADO_VIGENTE,
                 usuario,
+                f"{MOTIVO_REFIRMA}. Huella SHA-256: {huella_pdf}." if refirmar else
                 f"Firma digital PAdES aplicada y certificado publicado en la consulta pública. Huella SHA-256: {huella_pdf}.",
             )
             await self.db.commit()
         except Exception:
             await self.db.rollback()
-            archivo_final.unlink(missing_ok=True)
+            if pdf_anterior is not None:
+                archivo_final.write_bytes(pdf_anterior)
+            else:
+                archivo_final.unlink(missing_ok=True)
             raise
         finally:
             Path(archivo_temporal).unlink(missing_ok=True)
