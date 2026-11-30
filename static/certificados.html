@@ -128,6 +128,13 @@
               </div>
               <button id="leaderAssignButton" class="comite-button primary btn btn-primario" type="submit">Asignar líder</button>
             </form>
+            <div id="leaderPorExpediente" hidden>
+              <p style="margin:0 0 8px;">El líder que firma el acta y el certificado se asigna <strong>por expediente</strong>:
+                en <strong>Comité › Expedientes</strong>, cada expediente con decisión tiene el botón
+                <strong>“Asignar líder”</strong> (se elige entre los miembros del Comité que lo evaluaron).
+                Al asignarlo, los certificados pendientes de ese expediente pasan a ese líder.</p>
+              <a class="comite-button primary btn btn-primario" href="/comite?estado=todos#expedientes">Ir a asignar el líder en el Comité</a>
+            </div>
           </section>
 
           <div class="cert-metrics" aria-label="Resumen de certificados">
@@ -683,8 +690,15 @@
             : lider
               ? "Líder firmante: " + lider.nombre
               : "No hay líder firmante asignado";
-          // Con el SQL de líder por expediente el líder global ya no se usa.
-          $("#leaderPanel").hidden = !canAssignLeader || porExpediente;
+          // Con el SQL de líder por expediente el líder global ya no se usa:
+          // el panel explica dónde se asigna y enlaza al Comité (30/11/2026).
+          $("#leaderPanel").hidden = !canAssignLeader;
+          $("#leaderForm").hidden = porExpediente;
+          $("#leaderPorExpediente").hidden = !porExpediente;
+          if (porExpediente) {
+            $("#leaderCurrent").textContent = "Líder por expediente";
+            return;
+          }
           $("#leaderCurrent").textContent = lider ? lider.nombre + " · " + lider.correo : "Sin líder asignado";
           if (canAssignLeader) {
             const opciones = await api("/certificados/lider-comite/opciones");

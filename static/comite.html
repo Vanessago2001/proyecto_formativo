@@ -1442,16 +1442,22 @@
 
       async function prepararPanelLider() {
         if (!["comite", "comité"].includes(role)) return;
+        // 30/11/2026: todo miembro del Comité ve "Pendientes de firma" para
+        // crear su contraseña de firma antes de que lo elijan líder; las
+        // listas solo muestran lo que le toca firmar.
+        $("#firmasNav").hidden = false;
+        if (location.hash === "#firmas") showView("firmas");
         try {
           const liderazgo = await api("/certificados/lider-comite/actual");
-          if (!liderazgo || !liderazgo.es_lider) return;
+          if (!liderazgo || !liderazgo.es_lider) {
+            await cargarPendientesDeFirma().catch(() => null);
+            return;
+          }
           state.esLider = true;
-          $("#firmasNav").hidden = false;
           // Filtro propio del líder: actas por generar/firmar y certificados.
           if (!$("#firmaFilter").querySelector('option[value="lider-pendiente"]')) {
             $("#firmaFilter").insertAdjacentHTML("beforeend", '<option value="lider-pendiente">Mis actas y certificados por firmar (líder)</option>');
           }
-          if (location.hash === "#firmas") showView("firmas");
           // Con el líder confirmado, la lista ya puede mostrar "Firmar certificado".
           renderExpedientes(state.expedientes, state.ultimaRespuesta || {});
           await cargarPendientesDeFirma();
@@ -1798,6 +1804,12 @@
       // antiguo) abre la misma vista con "Todos los estados".
       if (location.hash === "#historico" || (!["comite", "comité"].includes(role) && !location.hash)) {
         $("#estadoFilter").value = "todos";
+      }
+      // ?estado=todos (enlace "Asignar líder" desde Certificados): muestra
+      // también los expedientes ya decididos, que son los que llevan líder.
+      const estadoUrl = new URLSearchParams(location.search).get("estado");
+      if (estadoUrl && $("#estadoFilter").querySelector('option[value="' + CSS.escape(estadoUrl) + '"]')) {
+        $("#estadoFilter").value = estadoUrl;
       }
       loadExpedientes();
       prepararPanelLider();
