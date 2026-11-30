@@ -279,13 +279,17 @@
                 .trim().toLowerCase();
             if (["radicada", "radicado"].includes(estado)) return "Radicada";
             if (vigenciaVencida(fila)) return "Vencida";
+            // 30/11/2026: el certificado firmado y publicado que sigue vigente
+            // (o por vencer) también se muestra en la consulta pública.
+            const vigencia = String(fila.estado_vigencia || "").trim().toUpperCase();
+            if (fila.codigo_verificacion && ["VIGENTE", "POR VENCER"].includes(vigencia)) return "Vigente";
             return null;
         }
 
         function tarjetaTramite(fila) {
             const autentico = Boolean(fila.codigo_verificacion);
             return `<article class="cp-record ${claseVigencia(fila.estado_vigencia)}">
-                <span class="cp-badge ${fila.estado_categoria === "Aprobada" || fila.estado_categoria === "Radicada" ? "ok" : "no"}">${esc(fila.estado_categoria)}</span>
+                <span class="cp-badge ${["Aprobada", "Radicada", "Vigente"].includes(fila.estado_categoria) ? "ok" : "no"}">${esc(fila.estado_categoria)}</span>
                 <h4>${esc(fila.numero_radicado || "Trámite sin radicado")}</h4>
                 <dl class="cp-rows">
                     <dt>Norma evaluada</dt><dd>${esc(fila.norma_completa)}</dd>
@@ -314,7 +318,7 @@
             const activa = emp.empresa_activa !== false;
             const estadoEmpresa = String(emp.estado_empresa || "inactiva");
             const estado = ultimoTramite ? ultimoTramite.estado_categoria : "No radicada";
-            const badgeClase = estado === "Aprobada" || estado === "Radicada" ? "ok" : "no";
+            const badgeClase = ["Aprobada", "Radicada", "Vigente"].includes(estado) ? "ok" : "no";
             const badge = !activa
                 ? `<span class="cp-badge inactiva">EMPRESA ${esc(estadoEmpresa.toUpperCase())}</span>`
                 : `<span class="cp-badge ${badgeClase}">${esc(estado)}</span>`;
@@ -394,7 +398,7 @@
                 }).filter((resultado) => resultado.tramites.length);
 
                 if (!empresasVisibles.length) {
-                    mostrarError("No hay solicitudes Radicadas ni certificados con vigencia vencida para mostrar.");
+                    mostrarError("No hay solicitudes Radicadas ni certificados vigentes o vencidos para mostrar.");
                     return;
                 }
 
