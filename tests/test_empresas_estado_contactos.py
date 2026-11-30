@@ -160,6 +160,36 @@ async def test_registrar_contacto_segun_la_hoja(rol, esperado):
     assert insertado is (esperado == 201)
 
 
+@pytest.mark.parametrize(
+    "campo,valor",
+    [
+        ("nombre", "Ana2"),
+        ("nombre", "   "),
+        ("cargo", "Jefe 2"),
+        ("cargo", "   "),
+        ("telefono", "300-555"),
+    ],
+)
+@pytest.mark.parametrize(
+    "metodo,ruta",
+    [("post", CONTACTOS), ("put", f"{CONTACTOS}/{ID_CONTACTO}")],
+)
+async def test_contacto_rechaza_caracteres_invalidos(campo, valor, metodo, ruta):
+    db = sesion(fila())
+    payload = {
+        "nombre": "Ana Ramírez",
+        "cargo": "Gerente",
+        "telefono": "3005551234",
+        "correo": "ana@cafe.co",
+    }
+    payload[campo] = valor
+
+    respuesta = await pedir(db, "Empresa", metodo, ruta, json=payload)
+
+    assert respuesta.status_code == 422
+    assert sentencias(db) == []
+
+
 @pytest.mark.parametrize("rol,esperado", [("Empresa", 200), ("Administrador", 200), ("Auxiliar", 202)])
 async def test_eliminar_contacto_segun_la_hoja(rol, esperado):
     db = sesion(fila())
@@ -245,8 +275,29 @@ async def test_registrar_empresa_como_empresa_la_vincula_a_la_cuenta():
 
     respuesta = await pedir(
         db, "Empresa", "post", "/api/empresas/",
-        json={"nombre": "Cafe del Eje", "nit": "900123456-7", "ciudad": "Manizales", "direccion": "Calle 1", "correo": "cafe@eje.co"},
+        json={"nombre": "Cafe del Eje", "nit": "9001234567", "ciudad": "Manizales", "direccion": "Calle 1", "correo": "cafe@eje.co"},
     )
 
     assert respuesta.status_code == 201
     assert any(sql.startswith("INSERT INTO user_empresa") for sql, _ in sentencias(db))
+
+
+@pytest.mark.parametrize(
+    "campo,valor",
+    [("nombre", "Cafe del Eje 2"), ("nit", "900123ABC"), ("ciudad", "Manizales3")],
+)
+async def test_registrar_empresa_rechaza_caracteres_no_permitidos(campo, valor):
+    db = sesion(fila())
+    datos = {
+        "nombre": "Cafe del Eje",
+        "nit": "9001234567",
+        "ciudad": "Manizales",
+        "direccion": "Calle 1",
+        "correo": "cafe@example.com",
+    }
+    datos[campo] = valor
+
+    respuesta = await pedir(db, "Administrador", "post", "/api/empresas/", json=datos)
+
+    assert respuesta.status_code == 422
+    assert not sentencias(db)

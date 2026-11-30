@@ -8,12 +8,16 @@ deben llegar todas, incluida la Cancelada.
 import asyncio
 import uuid
 from datetime import date
+from pathlib import Path
+
+import pytest
 
 from modules.agenda_auditor import agenda_router
 from modules.agenda_auditor.agenda_service import AgendaAuditorService
 from tests.fake_db import ResultadoFalso
 
 ID_AUDITOR = uuid.UUID("9532b5e5-b065-44f1-aac0-996483a838bd")
+RAIZ = Path(__file__).resolve().parents[1]
 
 PROGRAMACIONES = [
     {"id_programacion": uuid.uuid4(), "id_usuario": ID_AUDITOR, "estado": "Confirmada"},
@@ -64,6 +68,18 @@ def test_estado_vacio_equivale_a_todos():
     assert len(filas) == 2
 
 
+@pytest.mark.parametrize("pagina", [
+    "consultar_auditorias_programadas.html",
+    "consultar_auditorias_programadas_admin.html",
+])
+def test_filtros_de_ubicacion_usan_desplegables_anclados(pagina):
+    html = (RAIZ / "static" / pagina).read_text(encoding="utf-8")
+    assert 'id="filtrosUbicacionProgramadas"' in html
+    assert "<datalist" not in html.lower()
+    for campo in ("ciudad", "departamento", "pais"):
+        assert f"filtrosUbicacionProgramadas.sugerir('{campo}'" in html
+
+
 def test_el_endpoint_acepta_y_pasa_el_estado(monkeypatch):
     recibido = {}
 
@@ -86,3 +102,54 @@ def test_el_endpoint_acepta_y_pasa_el_estado(monkeypatch):
     )
     assert respuesta == {"auditorias": []}
     assert recibido["estado"] == "Cancelada"
+
+
+def test_conteo_reprogramaciones_usa_programaciones_unicas_y_pendientes():
+    class ResultadoConteo:
+        def scalar_one(self):
+            return 3
+
+    class SesionConteo:
+        sql = ""
+
+        async def execute(self, statement):
+            self.sql = " ".join(str(statement).split())
+            return ResultadoConteo()
+
+    sesion = SesionConteo()
+    total = asyncio.run(AgendaAuditorService(sesion).contar_reprogramaciones_pendientes())
+
+    assert total == 3
+    assert "COUNT(DISTINCT id_programacion)" in sesion.sql
+    assert "estado_solicitud_reprogramacion" in sesion.sql
+    assert "= 'PENDIENTE'" in sesion.sql
+
+
+def test_endpoint_conteo_reprogramaciones_pendientes(monkeypatch):
+    async def falso(self):
+        return 4
+
+    monkeypatch.setattr(AgendaAuditorService, "contar_reprogramaciones_pendientes", falso)
+    respuesta = asyncio.run(
+        agenda_router.contar_reprogramaciones_pendientes(
+            usuario={"role_name": "Coordinador"},
+            db=None,
+        )
+    )
+
+    assert respuesta == {"total": 4}
+
+
+def test_resumen_administrativo_incluye_pendientes_con_enlaces_directos():
+    html = (RAIZ / "static" / "dashboard.html").read_text(encoding="utf-8")
+
+    assert 'id="notificationCards"' in html
+    assert 'id="notificationStatus"' in html
+    for href in (
+        "/solicitudes#radicadas",
+        "/solicitudes#revision",
+        "/solicitudes#por-asignar",
+        "/solicitudes#con-auditores",
+        "/consultar-auditorias-programadas-admin#reprogramaciones",
+    ):
+        assert href in html
