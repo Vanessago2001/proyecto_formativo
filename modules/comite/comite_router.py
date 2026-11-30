@@ -615,7 +615,7 @@ async def consultar_no_conformidades(
     await exigir_imparcialidad(db, expediente_id, current_user)
 
     resultado = await db.execute(text("""
-        SELECT h.id_hallazgo AS id, h.clasificacion,
+        SELECT h.id_hallazgo AS id, h.tipo, h.clasificacion,
                h.titulo AS codigo, h.descripcion, h.requisito_relacionado, h.estado,
                h.fecha_registro, h.fecha_cierre, v.numeral,
                v.descripcion AS requisito_descripcion
@@ -626,11 +626,16 @@ async def consultar_no_conformidades(
         LEFT JOIN variable_requisito v ON v.id_variable = e.id_variable
         WHERE a.id_solicitud = :expediente_id
           AND s.deleted_at IS NULL
-          AND h.tipo = 'NO_CONFORMIDAD'
         ORDER BY h.fecha_registro DESC;
     """), {"expediente_id": expediente_id})
-    hallazgos = [dict(fila) for fila in resultado.mappings().all()]
-    if not hallazgos:
+    # 30/11/2026: el Comité ve los tres tipos de hallazgo del auditor, no solo
+    # las no conformidades (antes las observaciones y las oportunidades de
+    # mejora no le llegaban).
+    todos = [dict(fila) for fila in resultado.mappings().all()]
+    hallazgos = [h for h in todos if h.get("tipo") == "NO_CONFORMIDAD"]
+    observaciones_auditor = [h for h in todos if h.get("tipo") == "OBSERVACION"]
+    oportunidades_mejora = [h for h in todos if h.get("tipo") == "OPORTUNIDAD_MEJORA"]
+    if not todos:
         existencia = await db.execute(text("""
             SELECT id_solicitud FROM solicitud
             WHERE id_solicitud = :expediente_id AND deleted_at IS NULL;
@@ -644,6 +649,8 @@ async def consultar_no_conformidades(
         "roles_autorizados": ["ADM", "AUX"],
         "expediente_id": expediente_id,
         "no_conformidades": hallazgos,
+        "observaciones_auditor": observaciones_auditor,
+        "oportunidades_mejora": oportunidades_mejora,
         "disponible": True,
     }
 

@@ -840,6 +840,8 @@
         const esLiderActa = Boolean(liderActa && miId && String(liderActa.id_usuario) === miId);
         const evidenceItems = evidence && evidence.evidencias || [];
         const nonconformityItems = nonconformities && nonconformities.no_conformidades || [];
+        const auditorObservationItems = nonconformities && nonconformities.observaciones_auditor || [];
+        const improvementItems = nonconformities && nonconformities.oportunidades_mejora || [];
         const observationItems = observations && observations.observaciones || [];
         const reportData = report && report.informe || {};
         const decisionActions = canDecide ? '<div class="comite-decision-actions">' +
@@ -853,7 +855,7 @@
         // mostraban nada. Ahora: Resumen, Hallazgos y Dictamen y acta.
         const pestañas = '<div class="detalle-pestanas" role="tablist">' +
           '<button type="button" role="tab" class="detalle-pestana activa" data-pestana="resumen">Resumen</button>' +
-          '<button type="button" role="tab" class="detalle-pestana" data-pestana="hallazgos">Hallazgos (' + (nonconformityItems.length + observationItems.length) + ')</button>' +
+          '<button type="button" role="tab" class="detalle-pestana" data-pestana="hallazgos">Hallazgos (' + (nonconformityItems.length + auditorObservationItems.length + improvementItems.length + observationItems.length) + ')</button>' +
           '<button type="button" role="tab" class="detalle-pestana" data-pestana="dictamen">Dictamen y acta</button>' +
           '</div>';
 
@@ -873,9 +875,15 @@
           (evidence && evidence.disponible ? renderItems(evidenceItems, "No hay evidencias registradas.") : '<p class="comite-muted">No se pudieron consultar las evidencias físicas.</p>') +
           '</div></div>';
 
+        const hallazgosOk = nonconformities && nonconformities.disponible;
+        const sinConsulta = '<p class="comite-muted">No se pudieron consultar los hallazgos del auditor.</p>';
         const hallazgos = '<div class="detalle-seccion" data-seccion="hallazgos" hidden>' +
           '<div class="comite-detail-section"><h4>No conformidades</h4>' +
-          (nonconformities && nonconformities.disponible ? renderItems(nonconformityItems, "No hay no conformidades registradas.") : '<p class="comite-muted">No se pudieron consultar las no conformidades.</p>') + '</div>' +
+          (hallazgosOk ? renderHallazgos(nonconformityItems, "No hay no conformidades registradas.") : sinConsulta) + '</div>' +
+          '<div class="comite-detail-section"><h4>Observaciones del auditor</h4>' +
+          (hallazgosOk ? renderHallazgos(auditorObservationItems, "No hay observaciones del auditor.") : sinConsulta) + '</div>' +
+          '<div class="comite-detail-section"><h4>Oportunidades de mejora</h4>' +
+          (hallazgosOk ? renderHallazgos(improvementItems, "No hay oportunidades de mejora registradas.") : sinConsulta) + '</div>' +
           '<div class="comite-detail-section"><h4>Observaciones técnicas</h4>' +
           (observations && observations.disponible ? renderItems(observationItems, "No hay observaciones registradas.") : '<p class="comite-muted">No se pudieron consultar las observaciones.</p>') + '</div>' +
           '</div>';
@@ -1070,6 +1078,20 @@
 
       function fact(label, value) {
         return '<div><dt>' + label + '</dt><dd>' + escapeHtml(value) + '</dd></div>';
+      }
+
+      // Hallazgo del auditor: título, clasificación (no conformidades),
+      // requisito relacionado y descripción.
+      function renderHallazgos(items, emptyText) {
+        if (!items.length) return '<p class="comite-muted">' + emptyText + '</p>';
+        return '<ul class="comite-item-list">' + items.map((h) => {
+          const etiquetas = [h.clasificacion ? "No conformidad " + String(h.clasificacion).toLowerCase() : "",
+            h.numeral || h.requisito_relacionado ? "Requisito " + (h.numeral || h.requisito_relacionado) : "",
+            h.estado || ""].filter(Boolean).join(" · ");
+          return '<li><strong>' + escapeHtml(h.codigo || "Hallazgo") + '</strong>' +
+            (etiquetas ? '<span class="comite-muted">' + escapeHtml(etiquetas) + '</span>' : '') +
+            '<span>' + escapeHtml(h.descripcion || "Sin detalle") + '</span></li>';
+        }).join("") + '</ul>';
       }
 
       function renderItems(items, emptyText) {

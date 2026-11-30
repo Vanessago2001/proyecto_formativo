@@ -105,6 +105,7 @@ def test_comite_consultas_relacionadas_devuelven_datos_de_sus_fuentes():
         "hash_archivo": "def",
         "subida_por": "Técnico",
         "id": "hallazgo-1",
+        "tipo": "NO_CONFORMIDAD",
         "codigo": "NC-01",
         "clasificacion": "Mayor",
         "descripcion": "Hallazgo de prueba",
@@ -144,3 +145,29 @@ def test_comite_consultas_relacionadas_devuelven_datos_de_sus_fuentes():
     assert no_conformidades.json()["no_conformidades"][0]["codigo"] == "NC-01"
     assert observaciones.status_code == 200
     assert observaciones.json()["observaciones"][0]["tecnico"] == "Técnico"
+
+
+def test_comite_ve_los_tres_tipos_de_hallazgo_del_auditor():
+    """30/11/2026: no conformidades, observaciones y oportunidades de mejora."""
+    filas = [
+        {"id": "h1", "tipo": "NO_CONFORMIDAD", "codigo": "NC menor", "clasificacion": "MENOR", "descripcion": "Registros sin firma"},
+        {"id": "h2", "tipo": "OBSERVACION", "codigo": "Observacion", "clasificacion": None, "descripcion": "Procedimiento desactualizado"},
+        {"id": "h3", "tipo": "OPORTUNIDAD_MEJORA", "codigo": "Mejora", "clasificacion": None, "descripcion": "Automatizar el control"},
+    ]
+    db = SesionComiteFalsa(filas)
+
+    async def _db():
+        yield db
+
+    app.dependency_overrides[get_current_user] = override_user("Comité")
+    app.dependency_overrides[get_db] = _db
+    try:
+        respuesta = client.get("/comite/no-conformidades/11111111-1111-1111-1111-111111111111")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    assert [h["id"] for h in datos["no_conformidades"]] == ["h1"]
+    assert [h["id"] for h in datos["observaciones_auditor"]] == ["h2"]
+    assert [h["id"] for h in datos["oportunidades_mejora"]] == ["h3"]
