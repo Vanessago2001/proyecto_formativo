@@ -1,5 +1,6 @@
 """Evaluación de visitas por cualquier auditor asignado (rol único "Auditor") y su consulta desde el Comité."""
 
+import io
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -7,7 +8,9 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 
+from core import almacen_archivos
 from core.database import get_db
 from core.security import get_current_user
 from modules.calificacion_visitas.calificacion_service import (
@@ -16,6 +19,7 @@ from modules.calificacion_visitas.calificacion_service import (
     CalificacionVisitaService,
     validar_calificacion,
 )
+from modules.calificacion_visitas import evaluacion_excel
 
 AUDITOR = {"id_usuario": str(uuid4()), "nombre": "Ana Auditora", "role_name": "Auditor"}
 COMITE = {"id_usuario": str(uuid4()), "nombre": "Carlos Comité", "role_name": "Comité"}
@@ -24,6 +28,34 @@ AUXILIAR = {"id_usuario": str(uuid4()), "nombre": "Aux", "role_name": "Auxiliar"
 EMPRESA = {"id_usuario": str(uuid4()), "nombre": "Empresa", "role_name": "Empresa"}
 
 VALIDO = {"calificacion": 85, "comentario_visita": "La visita se desarrolló sin contratiempos."}
+
+
+def _xlsx() -> bytes:
+    libro = Workbook()
+    libro.active["A1"] = "Requisito"
+    salida = io.BytesIO()
+    libro.save(salida)
+    return salida.getvalue()
+
+
+MATRIZ = ("matriz_evaluacion.xlsx", _xlsx())
+
+
+@pytest.fixture(autouse=True)
+def almacen_temporal(monkeypatch, tmp_path):
+    """La matriz se escribe en un directorio temporal, nunca en storage/ del proyecto."""
+    monkeypatch.setattr(almacen_archivos, "RAIZ_PROYECTO", tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def matriz_adjunta(monkeypatch):
+    """Cada evaluación del expediente trae su matriz de evaluación adjunta."""
+    async def _leer(db, id_programacion, id_auditor):
+        return {"nombre_original": "matriz.xlsx", "tamano_bytes": 1024,
+                "fecha_subida": "2026-11-30T10:00:00+00:00", "extension": ".xlsx"}
+
+    monkeypatch.setattr(evaluacion_excel, "leer_metadatos", _leer)
 
 
 def _resultado(filas=None):
@@ -136,8 +168,9 @@ def test_basta_un_comentario_y_los_vacios_quedan_en_null():
 async def test_auditor_asignado_califica_la_visita():
     visita = _visita()
     db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
-    respuesta = await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR)
+    respuesta = await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR, *MATRIZ)
     assert respuesta["mensaje"] == "Calificación registrada."
+    assert respuesta["calificacion"]["excel"]["nombre"] == "matriz_evaluacion.xlsx"
     assert db.insert_params["id_auditor"] == AUDITOR["id_usuario"]
     assert db.insert_params["id_solicitud"] == str(visita["id_solicitud"])
     assert db.insert_params["calificacion"] == 85
@@ -152,9 +185,47 @@ async def test_cualquier_integrante_del_equipo_califica():
     """Un integrante que antes era 'Observador' ahora evalúa igual que el resto."""
     visita = _visita(rol_auditor="Observador")
     db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
-    respuesta = await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR)
+    respuesta = await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR, *MATRIZ)
     assert respuesta["calificacion"]["calificacion"] == 85
     assert db.insert_params is not None
+
+
+@pytest.mark.asyncio
+async def test_calificar_sin_matriz_responde_422_y_no_guarda(almacen_temporal):
+    visita = _visita()
+    db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
+    with pytest.raises(HTTPException) as error:
+        await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR)
+    assert error.value.status_code == 422
+    assert "matriz de evaluación" in error.value.detail
+    assert db.commit.await_count == 0 and db.rollback.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_la_matriz_queda_guardada_y_se_puede_editar_sin_volver_a_subirla(almacen_temporal):
+    visita = _visita()
+    db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
+    await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR, *MATRIZ)
+    carpeta = almacen_temporal / evaluacion_excel.CARPETA / str(visita["id_programacion"])
+    assert (carpeta / f"{AUDITOR['id_usuario']}.xlsx").read_bytes() == MATRIZ[1]
+
+    # Editar la calificación sin adjuntar otra conserva la matriz anterior.
+    db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
+    respuesta = await CalificacionVisitaService(db).guardar(
+        visita["id_programacion"], {**VALIDO, "calificacion": 60}, AUDITOR
+    )
+    assert respuesta["calificacion"]["excel"]["nombre"] == "matriz_evaluacion.xlsx"
+    assert db.commit.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_un_archivo_que_no_es_excel_se_rechaza_al_calificar():
+    visita = _visita()
+    db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
+    with pytest.raises(HTTPException) as error:
+        await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR, "matriz.pdf", b"%PDF-1.4")
+    assert error.value.status_code == 422
+    assert db.insert_params is None
 
 
 @pytest.mark.asyncio
@@ -209,7 +280,7 @@ async def test_visita_que_no_ha_empezado_no_se_califica_pero_finalizada_si():
 
     finalizada = _visita(estado="Finalizada", fecha_inicio=datetime.now() + timedelta(days=3))
     db = BaseFalsa(visita=finalizada, solicitud={"estado": "En revision"})
-    respuesta = await CalificacionVisitaService(db).guardar(finalizada["id_programacion"], VALIDO, AUDITOR)
+    respuesta = await CalificacionVisitaService(db).guardar(finalizada["id_programacion"], VALIDO, AUDITOR, *MATRIZ)
     assert respuesta["calificacion"]["calificacion"] == 85
 
 
@@ -272,7 +343,7 @@ def _visita_eval(dia, *notas, auditores=1, como_texto=False):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("usuario", [COMITE, COORDINADOR])
-async def test_comite_y_coordinador_ven_las_evaluaciones_por_visita(usuario):
+async def test_comite_y_coordinador_ven_las_evaluaciones_por_visita(usuario, matriz_adjunta):
     db = BaseFalsa(solicitud={"id_solicitud": uuid4(), "estado": "En revision"},
                    visitas=[_visita_eval(10, 91), _visita_eval(12, 70)])
     respuesta = await CalificacionVisitaService(db).calificaciones_expediente(uuid4(), usuario)
@@ -287,7 +358,7 @@ async def test_comite_y_coordinador_ven_las_evaluaciones_por_visita(usuario):
 
 
 @pytest.mark.asyncio
-async def test_varias_evaluaciones_de_la_misma_visita_se_muestran_todas_con_su_promedio():
+async def test_varias_evaluaciones_de_la_misma_visita_se_muestran_todas_con_su_promedio(matriz_adjunta):
     db = BaseFalsa(solicitud={"id_solicitud": uuid4(), "estado": "En revision"},
                    visitas=[_visita_eval(10, 90, 75, 80, auditores=3, como_texto=True)])
     respuesta = await CalificacionVisitaService(db).calificaciones_expediente(uuid4(), COMITE)
@@ -307,7 +378,7 @@ async def test_con_una_sola_visita_no_hay_promedio():
 
 
 @pytest.mark.asyncio
-async def test_faltantes_explican_que_visita_falta():
+async def test_faltantes_explican_que_visita_falta(matriz_adjunta):
     db = BaseFalsa(solicitud={"id_solicitud": uuid4(), "estado": "En revision"},
                    visitas=[_visita_eval(10, 90), _visita_eval(12, auditores=2), _visita_eval(14, auditores=0)])
     respuesta = await CalificacionVisitaService(db).calificaciones_expediente(uuid4(), COMITE)
@@ -380,10 +451,28 @@ async def test_decision_bloqueada_si_falta_la_evaluacion_de_una_visita():
 
 
 @pytest.mark.asyncio
-async def test_decision_permitida_con_al_menos_una_evaluacion_por_visita():
+async def test_decision_permitida_con_al_menos_una_evaluacion_por_visita(matriz_adjunta):
     # La visita 2 tiene 3 auditores pero basta con que uno la evalúe.
     db = BaseFalsa(visitas=[_visita_eval(10, 90), _visita_eval(12, 75, auditores=3)])
     await CalificacionVisitaService(db).exigir_calificaciones_para_decidir(uuid4())
+
+
+@pytest.mark.asyncio
+async def test_decision_bloqueada_si_la_evaluacion_no_tiene_matriz():
+    db = BaseFalsa(visitas=[_visita_eval(10, 90)])
+    with pytest.raises(HTTPException) as error:
+        await CalificacionVisitaService(db).exigir_calificaciones_para_decidir(uuid4())
+    assert error.value.status_code == 409
+    assert "falta la matriz de evaluación (Excel) de la visita 1" in error.value.detail
+
+
+@pytest.mark.asyncio
+async def test_el_comite_ve_que_falta_la_matriz():
+    db = BaseFalsa(solicitud={"id_solicitud": uuid4(), "estado": "En revision"}, visitas=[_visita_eval(10, 90)])
+    respuesta = await CalificacionVisitaService(db).calificaciones_expediente(uuid4(), COMITE)
+    assert respuesta["puede_decidir"] is False
+    assert respuesta["faltantes"][0]["motivo"] == "sin_matriz"
+    assert respuesta["visitas"][0]["evaluaciones"][0]["excel"] is None
 
 
 @pytest.mark.asyncio

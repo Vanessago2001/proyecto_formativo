@@ -1039,13 +1039,13 @@
       // Se descarga con el token: mismos permisos del expediente e imparcialidad.
       function enlaceExcelEvaluacion(idExpediente, idProgramacion, evaluacion) {
         if (!evaluacion || !evaluacion.excel) {
-          return '<p class="cal-excel"><span class="cal-pendiente">Sin Excel de la evaluación adjunto.</span></p>';
+          return '<p class="cal-excel"><span class="cal-pendiente">Falta la matriz de evaluación (Excel): el auditor debe adjuntarla.</span></p>';
         }
         const url = "/calificacion-visitas/expediente/" + encodeURIComponent(idExpediente) + "/visita/" +
           encodeURIComponent(idProgramacion) + "/excel/" + encodeURIComponent(evaluacion.id_auditor);
         const nombre = evaluacion.excel.nombre || "evaluacion_visita.xlsx";
         return '<p class="cal-excel"><a href="' + escapeHtml(url) + '" data-excel-evaluacion data-nombre="' + escapeHtml(nombre) + '">' +
-          'Descargar evaluación (Excel)</a> <span class="cal-item-fecha">' + escapeHtml(nombre) + '</span>' +
+          'Descargar matriz de evaluación (Excel)</a> <span class="cal-item-fecha">' + escapeHtml(nombre) + '</span>' +
           '<span class="cal-excel-error" role="alert"></span></p>';
       }
 

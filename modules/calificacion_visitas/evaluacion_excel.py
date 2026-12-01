@@ -64,6 +64,12 @@ MENSAJE_FALTA_EXCEL = (
 )
 
 
+MENSAJE_FALTA_MATRIZ = (
+    "Adjunta la matriz de evaluación (archivo Excel .xlsx o .xls): es obligatoria "
+    "para que el Comité revise la evaluación y decida si otorga el certificado."
+)
+
+
 def _error(detalle: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detalle)
 

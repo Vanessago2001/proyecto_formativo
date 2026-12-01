@@ -996,6 +996,7 @@
 
         /* ---- Ventana de finalizar: evaluación + Excel + observaciones ---- */
         #finalizarModal .modal-card { max-width: 660px; }
+        #calificarModal .modal-body { max-height: 70vh; overflow-y: auto; }
         .fin-seccion { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-top: 14px; }
         .fin-seccion h4 { margin: 0 0 4px; font-size: 14px; color: #256d00; }
         .fin-obligatorio { font-size: 11px; font-weight: 700; color: #8a2020; background: #fef2f2; border-radius: 999px; padding: 2px 8px; margin-left: 6px; vertical-align: middle; }
@@ -1207,7 +1208,7 @@
             </div>
             <form class="modal-body" id="finalizarForm" novalidate>
                 <p class="cal-contexto" id="finalizarContexto"></p>
-                <p class="help-text" style="margin-top:0;">Para finalizar la auditoría y pasarla al Comité, registra la evaluación de la visita y adjunta el Excel en el que hiciste la calificación.</p>
+                <p class="help-text" style="margin-top:0;">Para finalizar la auditoría y pasarla al Comité, registra la evaluación de la visita y adjunta la matriz de evaluación (Excel) en la que hiciste la calificación.</p>
 
                 <section class="fin-seccion" aria-labelledby="finEvalTitulo">
                     <h4 id="finEvalTitulo">Evaluación de la visita <span class="fin-obligatorio">Obligatoria</span></h4>
@@ -1235,9 +1236,9 @@
                 </section>
 
                 <section class="fin-seccion" aria-labelledby="finExcelTitulo">
-                    <h4 id="finExcelTitulo">Excel de la calificación <span class="fin-obligatorio">Obligatorio</span></h4>
+                    <h4 id="finExcelTitulo">Matriz de evaluación (Excel) <span class="fin-obligatorio">Obligatoria</span></h4>
                     <div class="fin-archivo">
-                        <label for="finExcel" class="cal-ayuda" style="margin:0;">Archivo .xlsx o .xls, máximo 10 MB. El Comité lo descargará desde el expediente.</label>
+                        <label for="finExcel" class="cal-ayuda" style="margin:0;">Archivo .xlsx o .xls, máximo 10 MB. El Comité la revisará desde el expediente para decidir si otorga el certificado.</label>
                         <input type="file" id="finExcel" class="campo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required aria-describedby="finExcelNombre">
                         <span class="fin-archivo-nombre" id="finExcelNombre" aria-live="polite"></span>
                     </div>
@@ -1289,6 +1290,15 @@
                     <label for="calMejora">Oportunidades de mejora <span class="cal-ayuda cal-contador" id="calMejoraCont">0/2000</span></label>
                     <textarea id="calMejora" class="campo" maxlength="2000" rows="3" placeholder="Qué podría mejorar la empresa o el proceso"></textarea>
                 </div>
+                <section class="fin-seccion" aria-labelledby="calExcelTitulo">
+                    <h4 id="calExcelTitulo">Matriz de evaluación (Excel) <span class="fin-obligatorio" id="calExcelEtiqueta">Obligatoria</span></h4>
+                    <div class="fin-archivo">
+                        <label for="calExcel" class="cal-ayuda" style="margin:0;" id="calExcelAyuda">Archivo .xlsx o .xls, máximo 10 MB. El Comité la revisará desde el expediente para decidir si otorga el certificado.</label>
+                        <p class="fin-precargada" id="calExcelActual" hidden></p>
+                        <input type="file" id="calExcel" class="campo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" aria-describedby="calExcelAyuda calExcelActual calExcelNombre">
+                        <span class="fin-archivo-nombre" id="calExcelNombre" aria-live="polite"></span>
+                    </div>
+                </section>
             </form>
             <div class="modal-actions-aviso">
                 <div class="modal-aviso" id="calificarError" role="alert" aria-live="assertive" tabindex="-1"></div>
@@ -2091,8 +2101,8 @@
         }
 
         // Extensión, tamaño y firma real del archivo (el servidor lo vuelve a validar).
-        async function validarExcelLocal(archivo) {
-            if (!archivo) return 'Adjunta el archivo Excel (.xlsx o .xls) con la calificación de la visita: es obligatorio para finalizar la auditoría.';
+        async function validarExcelLocal(archivo, faltante) {
+            if (!archivo) return faltante || 'Adjunta la matriz de evaluación (Excel .xlsx o .xls) de la visita: es obligatoria para finalizar la auditoría.';
             const extension = ((archivo.name || '').match(/\.[^.]+$/) || [''])[0].toLowerCase();
             if (extension !== '.xlsx' && extension !== '.xls') return 'El archivo «' + archivo.name + '» no es un Excel: solo se aceptan archivos .xlsx o .xls.';
             if (!archivo.size) return 'El archivo Excel está vacío.';
@@ -2111,7 +2121,7 @@
         // Campo al que apunta un mensaje del servidor (para marcarlo y darle el foco).
         function camposDelError(mensaje) {
             const m = String(mensaje || '').toLowerCase();
-            if (m.includes('excel') || m.includes('.xls')) return ['finExcel'];
+            if (m.includes('excel') || m.includes('.xls') || m.includes('matriz')) return ['finExcel'];
             if (m.includes('calificación debe')) return ['finCalNumero'];
             if (m.includes('al menos un comentario') || m.includes('comentarios sobre')) return ['finComentario'];
             if (m.includes('situaciones encontradas')) return ['finSituaciones'];
@@ -2155,7 +2165,7 @@
                     avisoEnModal('finalizarAviso', detalle, 'error', camposDelError(detalle));
                     return;
                 }
-                if (data.calificacion) misCalificaciones[String(r.id_programacion)] = { ...data.calificacion, bloqueada: false };
+                if (data.calificacion) misCalificaciones[String(r.id_programacion)] = { ...data.calificacion, excel: data.excel || null, bloqueada: false };
                 cerrarModalFinalizar();
                 cerrarModal();
                 mostrarMensaje(data.mensaje || 'Auditoría finalizada correctamente.', 'ok');
@@ -2322,7 +2332,8 @@
                          nota: 'Disponible desde el inicio: ' + formatDateTime(r.fecha_inicio) };
             }
             return actual
-                ? { visible: true, habilitado: true, actual, texto: 'Editar calificación', nota: 'Tu calificación: ' + actual.calificacion + ' %' }
+                ? { visible: true, habilitado: true, actual, texto: 'Editar calificación',
+                    nota: 'Tu calificación: ' + actual.calificacion + ' %' + (actual.excel ? '' : ' · falta la matriz') }
                 : { visible: true, habilitado: true, actual, texto: 'Calificar visita', nota: '' };
         }
 
@@ -2371,11 +2382,26 @@
             document.getElementById('calNumero').value = valor;
             document.getElementById('calRango').value = valor;
             CAL_CAMPOS.forEach(([id, clave]) => { document.getElementById(id).value = actual && actual[clave] ? actual[clave] : ''; });
+            pintarMatrizActual(actual && actual.excel);
             actualizarContadores();
             errorCalificacion('');
             document.getElementById('calificarGuardar').disabled = false;
             document.getElementById('calificarModal').classList.add('show');
             setTimeout(() => document.getElementById('calNumero').focus(), 30);
+        }
+
+        // Si ya subió la matriz, adjuntar otra es opcional y la reemplaza.
+        function pintarMatrizActual(excel) {
+            const input = document.getElementById('calExcel');
+            input.value = '';
+            input.required = !excel;
+            document.getElementById('calExcelNombre').textContent = '';
+            document.getElementById('calExcelEtiqueta').textContent = excel ? 'Ya adjunta' : 'Obligatoria';
+            const actual = document.getElementById('calExcelActual');
+            actual.hidden = !excel;
+            actual.textContent = excel
+                ? 'Matriz actual: ' + (excel.nombre || 'evaluación.xlsx') + '. Adjunta otra solo si quieres reemplazarla.'
+                : '';
         }
 
         function cerrarModalCalificar() {
@@ -2414,19 +2440,32 @@
                 avisoEnModal('calificarError', v.error, 'error', [v.foco]);
                 return;
             }
+            const actual = misCalificaciones[String(r.id_programacion)] || null;
+            const archivo = (document.getElementById('calExcel').files || [])[0] || null;
+            if (archivo || !(actual && actual.excel)) {
+                const errorExcel = await validarExcelLocal(archivo,
+                    'Adjunta la matriz de evaluación (Excel .xlsx o .xls): el Comité la necesita para decidir si otorga el certificado.');
+                if (errorExcel) {
+                    avisoEnModal('calificarError', errorExcel, 'error', ['calExcel']);
+                    return;
+                }
+            }
+            const formulario = new FormData();
+            Object.entries(v.cuerpo).forEach(([clave, valor]) => formulario.append(clave, valor === null ? '' : String(valor)));
+            if (archivo) formulario.append('archivo', archivo, archivo.name);
             const boton = document.getElementById('calificarGuardar');
             boton.disabled = true;
             errorCalificacion('');
             try {
                 const res = await fetch('/calificacion-visitas/programacion/' + encodeURIComponent(r.id_programacion), {
                     method: 'PUT',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' },
-                    body: JSON.stringify(v.cuerpo)
+                    headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' },
+                    body: formulario
                 });
                 const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
                     const detalle = detalleDeError(data, 'No se pudo guardar la calificación.');
-                    const campo = camposDelError(detalle).map(id => ({ finCalNumero: 'calNumero', finComentario: 'calComentario', finSituaciones: 'calSituaciones', finMejora: 'calMejora' })[id]).filter(Boolean);
+                    const campo = camposDelError(detalle).map(id => ({ finCalNumero: 'calNumero', finComentario: 'calComentario', finSituaciones: 'calSituaciones', finMejora: 'calMejora', finExcel: 'calExcel' })[id]).filter(Boolean);
                     avisoEnModal('calificarError', detalle, 'error', campo);
                     return;
                 }
@@ -2458,6 +2497,11 @@
             document.getElementById('finExcel')?.addEventListener('change', (e) => {
                 const archivo = (e.target.files || [])[0];
                 document.getElementById('finExcelNombre').textContent = archivo
+                    ? 'Seleccionado: ' + archivo.name + ' (' + (archivo.size / 1024 / 1024).toFixed(2) + ' MB)' : '';
+            });
+            document.getElementById('calExcel')?.addEventListener('change', (e) => {
+                const archivo = (e.target.files || [])[0];
+                document.getElementById('calExcelNombre').textContent = archivo
                     ? 'Seleccionado: ' + archivo.name + ' (' + (archivo.size / 1024 / 1024).toFixed(2) + ' MB)' : '';
             });
             document.getElementById('finalizarForm')?.addEventListener('submit', (e) => { e.preventDefault(); enviarFinalizacion(); });

@@ -406,17 +406,55 @@ def test_los_errores_de_acciones_en_modales_no_van_a_la_ventana_principal():
 
 def test_el_expediente_del_comite_enlaza_el_excel_con_token():
     html = (Path(__file__).resolve().parent.parent / "static" / "comite.html").read_text(encoding="utf-8")
-    assert "Descargar evaluación (Excel)" in html
+    assert "Descargar matriz de evaluación (Excel)" in html
     assert '"/excel/"' in html and "data-excel-evaluacion" in html
     assert 'Authorization: "Bearer " + token' in html[html.index("function enlaceExcelEvaluacion"):]
 
 
-async def test_calificar_una_solicitud_aprobada_por_el_coordinador_se_permite():
+async def test_calificar_una_solicitud_aprobada_por_el_coordinador_se_permite(almacen_temporal):
     """'Aprobada' sin decisión del Comité = aprobada por el Coordinador para auditar."""
     from modules.calificacion_visitas.calificacion_service import CalificacionVisitaService
 
     db = BaseFinalizacion(estado_solicitud="Aprobada", comite_decidio=False)
     datos = {"calificacion": 70, "comentario_visita": "Visita completa y ordenada."}
-    respuesta = await CalificacionVisitaService(db).guardar(db.id_programacion, datos, AUDITOR)
+    respuesta = await CalificacionVisitaService(db).guardar(
+        db.id_programacion, datos, AUDITOR, "matriz.xlsx", _xlsx()
+    )
     assert respuesta["calificacion"]["calificacion"] == 70
     assert db.commits == 1
+
+
+async def test_calificar_por_http_con_la_matriz_la_guarda_y_el_comite_la_descarga(cliente, almacen_temporal):
+    db = BaseFinalizacion(estado_solicitud="En revision")
+    async with cliente(db, AUDITOR) as http:
+        sin_matriz = await http.put(
+            f"/calificacion-visitas/programacion/{db.id_programacion}",
+            data={"calificacion": "75", "comentario_visita": "Visita completa y ordenada."},
+            files={"_": ("", b"", "application/octet-stream")},
+        )
+        assert sin_matriz.status_code == 422
+        assert "matriz de evaluación" in sin_matriz.json()["detail"]
+
+        respuesta = await http.put(
+            f"/calificacion-visitas/programacion/{db.id_programacion}",
+            data={"calificacion": "75", "comentario_visita": "Visita completa y ordenada."},
+            files={"archivo": ("matriz.xlsx", _xlsx(), TIPO_XLSX)},
+        )
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["calificacion"]["excel"]["nombre"] == "matriz.xlsx"
+
+    async with cliente(db, COMITE) as http:
+        descarga = await http.get(
+            f"/calificacion-visitas/expediente/{db.id_solicitud}/visita/{db.id_programacion}/excel/{AUDITOR['id_usuario']}"
+        )
+    assert descarga.status_code == 200
+    assert descarga.content == _xlsx() or descarga.content.startswith(b"PK")
+
+
+def test_la_ventana_de_calificar_permite_adjuntar_la_matriz():
+    html = HTML.read_text(encoding="utf-8")
+    modal = html[html.index('id="calificarModal"'):html.index("</form>", html.index('id="calificarModal"'))]
+    assert 'type="file" id="calExcel"' in modal and "Matriz de evaluación" in modal
+    cuerpo = html[html.index("async function guardarCalificacion"):]
+    cuerpo = cuerpo[:cuerpo.index("\n        }\n")]
+    assert "new FormData()" in cuerpo and "formulario.append('archivo'" in cuerpo

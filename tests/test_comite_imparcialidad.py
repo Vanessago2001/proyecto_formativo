@@ -20,6 +20,18 @@ MIEMBRO = {"id_usuario": str(uuid4()), "nombre": "Marta Comité", "role_name": "
 COORDINADOR = {"id_usuario": str(uuid4()), "nombre": "Coordinación", "role_name": "Coordinador"}
 
 
+@pytest.fixture(autouse=True)
+def matriz_adjunta(monkeypatch):
+    """Las evaluaciones simuladas traen su matriz de evaluación (Excel) adjunta."""
+    from modules.calificacion_visitas import evaluacion_excel
+
+    async def _leer(db, id_programacion, id_auditor):
+        return {"nombre_original": "matriz.xlsx", "tamano_bytes": 1024,
+                "fecha_subida": "2026-11-30T10:00:00+00:00", "extension": ".xlsx"}
+
+    monkeypatch.setattr(evaluacion_excel, "leer_metadatos", _leer)
+
+
 def _resultado(filas=None):
     resultado = MagicMock()
     filas = filas or []

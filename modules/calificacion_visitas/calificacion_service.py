@@ -177,6 +177,17 @@ def _decision_tomada(estado_solicitud, comite_decidio: bool | None = True) -> bo
     return canonico in ESTADOS_SOLICITUD_BLOQUEADA
 
 
+def _resumen_excel(metadatos: dict | None) -> dict | None:
+    """Lo que las pantallas necesitan saber de la matriz de evaluación adjunta."""
+    if not metadatos:
+        return None
+    return {
+        "nombre": metadatos.get("nombre_original"),
+        "tamano_bytes": metadatos.get("tamano_bytes"),
+        "fecha_subida": metadatos.get("fecha_subida"),
+    }
+
+
 class CalificacionVisitaService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -211,6 +222,10 @@ class CalificacionVisitaService:
             dato["bloqueada"] = _decision_tomada(
                 dato.pop("estado_solicitud", None), dato.pop("comite_decidio", True)
             )
+            # Para que la ventana de calificar sepa si ya subió la matriz.
+            dato["excel"] = _resumen_excel(await evaluacion_excel.leer_metadatos(
+                self.db, dato.get("id_programacion"), _id_usuario(usuario)
+            ))
             filas.append(dato)
         # Visitas a las que está asignado: en todas ve el botón de evaluar.
         asignaciones = await self.db.execute(text("""
@@ -222,18 +237,65 @@ class CalificacionVisitaService:
         # `visitas_lider` se conserva por compatibilidad con pantallas viejas.
         return {"calificaciones": filas, "visitas_asignadas": visitas, "visitas_lider": visitas}
 
-    async def guardar(self, id_programacion: UUID, datos: dict, usuario: dict) -> dict:
+    async def guardar(
+        self,
+        id_programacion: UUID,
+        datos: dict,
+        usuario: dict,
+        archivo_nombre: str | None = None,
+        archivo_contenido: bytes | None = None,
+    ) -> dict:
+        """Registra o edita la calificación junto con la matriz de evaluación (Excel).
+
+        La matriz es obligatoria: si el auditor todavía no la subió para esta
+        visita (ni al finalizarla ni al calificar), sin archivo responde 422.
+        Si ya la subió, adjuntar otra la reemplaza y no adjuntar ninguna la
+        conserva. Todo en una transacción: si algo falla no queda nada a medias.
+        """
         valores = self._validar_para(usuario, datos)
+        excel = (
+            evaluacion_excel.validar_excel(archivo_nombre, archivo_contenido)
+            if archivo_contenido is not None or archivo_nombre
+            else None
+        )
+        escritas: list[str] = []
         try:
             fila = await self.registrar(id_programacion, valores, usuario)
+            id_auditor = _id_usuario(usuario)
+            if excel is not None:
+                escritas = [
+                    evaluacion_excel.ruta_excel(id_programacion, id_auditor, excel.extension),
+                    evaluacion_excel.ruta_metadatos(id_programacion, id_auditor),
+                ]
+                guardado = await evaluacion_excel.guardar_excel(
+                    self.db, id_programacion, id_auditor, excel, usuario
+                )
+                metadatos = guardado["metadatos"]
+            else:
+                metadatos = await evaluacion_excel.leer_metadatos(self.db, id_programacion, id_auditor)
+                if not metadatos:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=evaluacion_excel.MENSAJE_FALTA_MATRIZ,
+                    )
             await self.db.commit()
+        except HTTPException:
+            await self.db.rollback()
+            evaluacion_excel.borrar_del_disco(escritas)
+            raise
         except DBAPIError as exc:
             await self.db.rollback()
+            evaluacion_excel.borrar_del_disco(escritas)
             if _es_tabla_inexistente(exc):
                 raise _falta_sql() from exc
             raise
+        except Exception:
+            await self.db.rollback()
+            evaluacion_excel.borrar_del_disco(escritas)
+            raise
         creada = bool(fila.pop("creada", True))
         fila.pop("id_solicitud_visita", None)
+        fila["excel"] = _resumen_excel(metadatos)
         return {
             "mensaje": "Calificación registrada." if creada else "Calificación actualizada.",
             "calificacion": fila,
@@ -405,12 +467,18 @@ class CalificacionVisitaService:
         faltantes = []
         for numero, visita in enumerate(visitas, start=1):
             if visita.get("total_evaluaciones"):
-                continue
+                # El Comité decide revisando la matriz: al menos una de las
+                # evaluaciones de la visita debe traerla adjunta.
+                if any(e.get("excel") for e in visita.get("evaluaciones") or []):
+                    continue
+                motivo = "sin_matriz"
+            else:
+                motivo = "sin_evaluacion" if visita.get("auditores_asignados") else "sin_auditor"
             faltantes.append({
                 "numero": numero,
                 "id_programacion": str(visita.get("id_programacion")),
                 "fecha_inicio": visita.get("fecha_inicio"),
-                "motivo": "sin_evaluacion" if visita.get("auditores_asignados") else "sin_auditor",
+                "motivo": motivo,
             })
         return faltantes
 
@@ -422,6 +490,8 @@ class CalificacionVisitaService:
         visita = f"visita {faltante.get('numero')}" + (f" del {fecha}" if fecha else "")
         if faltante.get("motivo") == "sin_auditor":
             return f"la {visita} no tiene auditores asignados que puedan evaluarla"
+        if faltante.get("motivo") == "sin_matriz":
+            return f"falta la matriz de evaluación (Excel) de la {visita}"
         return f"falta la evaluación de la {visita}"
 
     async def estado_para_decidir(self, id_solicitud) -> dict:
@@ -432,7 +502,9 @@ class CalificacionVisitaService:
         """
         if not await self._tabla_existe():
             return {"activa": False, "faltantes": [], "puede_decidir": True}
-        faltantes = self._faltantes(await self._visitas_con_evaluaciones(id_solicitud))
+        visitas = await self._visitas_con_evaluaciones(id_solicitud)
+        await self._adjuntar_excel(visitas)
+        faltantes = self._faltantes(visitas)
         return {"activa": True, "faltantes": faltantes, "puede_decidir": not faltantes}
 
     async def exigir_calificaciones_para_decidir(self, id_solicitud) -> None:
@@ -444,7 +516,7 @@ class CalificacionVisitaService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
                     "El Comité no puede aprobar ni rechazar todavía: "
-                    f"{detalle}. La evaluación la sube un auditor asignado a la visita."
+                    f"{detalle}. La evaluación y su matriz las sube un auditor asignado a la visita."
                 ),
             )
 
@@ -495,14 +567,7 @@ class CalificacionVisitaService:
                 meta = await evaluacion_excel.leer_metadatos(
                     self.db, visita.get("id_programacion"), evaluacion.get("id_auditor")
                 )
-                evaluacion["excel"] = (
-                    {
-                        "nombre": meta.get("nombre_original"),
-                        "tamano_bytes": meta.get("tamano_bytes"),
-                        "fecha_subida": meta.get("fecha_subida"),
-                    }
-                    if meta else None
-                )
+                evaluacion["excel"] = _resumen_excel(meta)
 
     async def descargar_excel(
         self, id_solicitud: UUID, id_programacion: UUID, id_auditor: UUID, usuario: dict
