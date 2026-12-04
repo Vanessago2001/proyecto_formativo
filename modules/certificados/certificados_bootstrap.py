@@ -1,4 +1,4 @@
-"""Preparación idempotente de los objetos auxiliares de M9."""
+
 
 from sqlalchemy import text
 
