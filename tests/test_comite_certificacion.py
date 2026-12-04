@@ -27,7 +27,10 @@ class SesionComiteFalsa:
     def __init__(self, filas=None):
         self.filas = filas or []
 
-    async def execute(self, *_args, **_kwargs):
+    async def execute(self, consulta=None, *_args, **_kwargs):
+        # El miembro del Comité de estas pruebas hace parte del comité del expediente.
+        if "AS visible" in str(consulta):
+            return ResultadoComiteFalso([{"visible": True}])
         return ResultadoComiteFalso(self.filas)
 
 

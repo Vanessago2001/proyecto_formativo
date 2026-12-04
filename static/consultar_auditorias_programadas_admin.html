@@ -1547,6 +1547,7 @@
                         <td>${escapeHtml(r.observacion_auditor || r.motivo_cancelacion || '-')}</td>
                         <td><div class="row-actions acciones-tabla">
                             <button class="btn btn-secundario btn-sm mini-btn view" type="button" onclick="verDetalle(${inicio + idx})">Ver</button>
+                            ${auditoriaFinalizada(r) ? `<button class="btn btn-primario btn-sm mini-btn view" type="button" onclick="verDetalle(${inicio + idx}, true)">Ver evaluación</button>` : ''}
                             ${estadoAcciones(r).yaConfirmo ? `<span class="badge confirmada">Confirmado</span>` : (estadoAcciones(r).puedeConfirmar ? `<button class="btn btn-primario btn-sm mini-btn confirm" type="button" onclick="confirmarProgramacion(${inicio + idx})">Confirmar programación</button>` : "")}
                             ${estadoAcciones(r).puedeSolicitar ? `<button class="btn btn-secundario btn-sm mini-btn reprogramar" type="button" onclick="abrirModalReprogramacion(${inicio + idx})">Solicitar reprogramación</button>` : ""}
                         </div></td>
@@ -1661,9 +1662,68 @@
             }
         }
 
-        async function verDetalle(idx) {
+        // La auditoría queda finalizada cuando el auditor guarda (definitiva) su
+        // evaluación; en la base la visita queda 'Ejecutada'.
+        function auditoriaFinalizada(r) {
+            return /^(finalizad|ejecutad)/.test(String((r && r.estado) || '').trim().toLowerCase());
+        }
+
+        // Evaluación definitiva que dejaron los auditores de la visita (solo lectura).
+        async function evaluacionDeVisitaHtml(r) {
+            if (!auditoriaFinalizada(r) || !r.id_solicitud) return '';
+            const titulo = '<div class="modal-section" id="seccionEvaluacion"><div class="modal-section-head"><h4>Evaluación del auditor (definitiva)</h4></div>';
+            try {
+                const res = await fetch('/calificacion-visitas/expediente/' + encodeURIComponent(r.id_solicitud), {
+                    headers: { 'Authorization': 'Bearer ' + token, 'Accept': 'application/json' }
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error((data && typeof data.detail === 'string') ? data.detail : 'No se pudo consultar la evaluación.');
+                const visita = (data.visitas || []).find(v => String(v.id_programacion) === String(r.id_programacion));
+                const evaluaciones = (visita && visita.evaluaciones) || [];
+                if (!evaluaciones.length) return titulo + '<p class="hint">La auditoría está finalizada pero no tiene evaluación registrada.</p></div>';
+                const campos = [['comentario_visita', 'Comentarios sobre la visita'], ['situaciones_encontradas', 'Situaciones encontradas'], ['oportunidades_mejora', 'Oportunidades de mejora']];
+                return titulo + evaluaciones.map(e => `
+                    <div class="modal-fields-grid" style="border-top:1px solid #e2e8f0;padding-top:10px;margin-top:6px;">
+                        <div class="modal-field"><label>Auditor</label><span>${escapeHtml(e.nombre || 'Auditor')}</span></div>
+                        <div class="modal-field"><label>Calificación</label><span><strong>${escapeHtml(String(e.calificacion))} %</strong></span></div>
+                        <div class="modal-field"><label>Guardada el</label><span>${escapeHtml(formatDateTime(e.fecha_registro))}</span></div>
+                        ${campos.filter(([c]) => e[c]).map(([c, et]) => `<div class="modal-field" style="grid-column:1/-1;"><label>${et}</label><span style="white-space:pre-wrap;">${escapeHtml(e[c])}</span></div>`).join('')}
+                        <div class="modal-field" style="grid-column:1/-1;"><label>Matriz de evaluación (Excel)</label><span>${e.excel
+                            ? `<button type="button" class="btn btn-secundario btn-sm" onclick="descargarExcelEvaluacion('${escapeHtml(r.id_solicitud)}','${escapeHtml(r.id_programacion)}','${escapeHtml(e.id_auditor)}','${escapeHtml(e.excel.nombre || 'evaluacion.xlsx')}')">Descargar ${escapeHtml(e.excel.nombre || 'Excel')}</button>`
+                            : 'No adjunta'}</span></div>
+                    </div>`).join('') + '</div>';
+            } catch (e) {
+                return titulo + '<p class="hint">' + escapeHtml(e.message) + '</p></div>';
+            }
+        }
+
+        async function descargarExcelEvaluacion(idSolicitud, idProgramacion, idAuditor, nombre) {
+            try {
+                const res = await fetch('/calificacion-visitas/expediente/' + encodeURIComponent(idSolicitud) + '/visita/' +
+                    encodeURIComponent(idProgramacion) + '/excel/' + encodeURIComponent(idAuditor), {
+                    headers: { 'Authorization': 'Bearer ' + token }
+                });
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    throw new Error((data && typeof data.detail === 'string') ? data.detail : 'No se pudo descargar el Excel.');
+                }
+                const blob = await res.blob();
+                const enlace = document.createElement('a');
+                enlace.href = URL.createObjectURL(blob);
+                enlace.download = nombre || 'evaluacion.xlsx';
+                document.body.appendChild(enlace);
+                enlace.click();
+                enlace.remove();
+                setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+            } catch (e) {
+                mostrarMensaje(e.message, 'error');
+            }
+        }
+
+        async function verDetalle(idx, irAEvaluacion) {
             const r = todosLosDatos[idx];
             if (!r) return;
+            const evaluacionHtml = await evaluacionDeVisitaHtml(r);
 
             // Días programados con estado (activo / bloqueado) y datos del auditor
             let diasHtml = '<p class="hint">Cargando días...</p>';
@@ -1752,6 +1812,8 @@
                     </div>
                 </div>
 
+                ${evaluacionHtml}
+
                 <div class="modal-section">
                     <div class="modal-section-head"><h4>Días programados</h4></div>
                     ${diasHtml}
@@ -1778,6 +1840,10 @@
                 </div>
             `;
             modal.classList.add('show');
+            if (irAEvaluacion) {
+                const seccion = document.getElementById('seccionEvaluacion');
+                if (seccion) seccion.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
         }
 
         function generarHTMLImpresion(titulo, contenido) {
@@ -2133,7 +2199,7 @@
             actualizarMenuVista(vista);
         });
     </script>
-<script src="/static/nav.js?v=20261118sincert"></script>
+<script src="/static/nav.js?v=20261203actas"></script>
 <script src="/static/session.js?v=20261118pub"></script>
 </body>
 </html>

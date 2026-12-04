@@ -59,6 +59,9 @@ class Base:
             return _resultado([{"id_solicitud": uuid4()}])
         if "FROM usuario u" in sql and "comite_accion pa" in sql:
             return _resultado(self.participantes)
+        if "FROM comite_expediente_miembro cem" in sql:
+            # Comité que el Coordinador armó para el expediente (03/12/2026).
+            return _resultado([{**p, "estado": p.get("estado", "Activo")} for p in self.participantes])
         if "FOR UPDATE" in sql and "asignacion_lider_comite a" in sql and "por_expediente" not in sql:
             return _resultado([self.actual] if self.actual else [])
         if "FROM asignacion_lider_comite a" in sql:
@@ -83,7 +86,7 @@ def _persona(nombre="Ana"):
 
 # ---------------------------------------------------------------- asignación por el Coordinador
 
-def test_coordinador_asigna_un_participante_y_pasa_los_certificados_pendientes():
+def test_coordinador_asigna_un_miembro_del_comite_y_pasa_los_certificados_pendientes():
     ana, luis = _persona("Ana"), _persona("Luis")
     cert = {"id_certificado": uuid4()}
     db = Base(participantes=[ana, luis], certificados=[cert])
@@ -98,12 +101,12 @@ def test_coordinador_asigna_un_participante_y_pasa_los_certificados_pendientes()
     assert db.commits == 1
 
 
-def test_no_participante_no_puede_ser_lider_422():
+def test_quien_no_es_del_comite_del_expediente_no_puede_ser_lider_422():
     db = Base(participantes=[_persona("Ana")])
     with pytest.raises(HTTPException) as error:
         asyncio.run(lider_expediente.asignar(db, uuid4(), uuid4(), COORDINADOR))
     assert error.value.status_code == 422
-    assert "participado" in error.value.detail
+    assert "comité que el Coordinador asignó" in error.value.detail
     assert not db.hubo("INSERT INTO asignacion_lider_comite") and db.commits == 0
 
 

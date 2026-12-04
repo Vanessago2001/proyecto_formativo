@@ -69,8 +69,11 @@ def _resultado(filas=None):
 class BaseFalsa:
     """Responde según la consulta que llega (solo lo que usa el servicio)."""
 
-    def __init__(self, *, tabla=True, visita=None, solicitud=None, visitas=None, impedimento=None, asignaciones=None):
+    def __init__(self, *, tabla=True, visita=None, solicitud=None, visitas=None, impedimento=None, asignaciones=None,
+                 ya_calificada=False):
         self.tabla = tabla
+        # El auditor ya guardó su evaluación de la visita (es definitiva).
+        self.ya_calificada = ya_calificada
         self.visita = visita
         self.solicitud = solicitud
         self.visitas = visitas or []
@@ -88,14 +91,21 @@ class BaseFalsa:
             return _resultado(self.visitas)
         if "AS impedimento" in sql:
             return _resultado([{"impedimento": self.impedimento}])
+        if "AS visible" in sql:
+            # COMITE hace parte del comité del expediente (comite_expediente.py).
+            return _resultado([{"visible": True}])
         if "to_regclass" in sql:
             return _resultado([{"existe": self.tabla}])
         if "FROM programacion_visita p" in sql and "asignado" in sql:
             return _resultado([self.visita] if self.visita else [])
         if "FROM solicitud" in sql and "FOR UPDATE" in sql:
             return _resultado([self.solicitud] if self.solicitud else [])
+        if "SELECT estado FROM programacion_visita WHERE id_programacion = :id" in sql:
+            return _resultado([])  # sin visita: la ruta sigue al registro y responde 404/503
         if "INSERT INTO calificacion_visita" in sql:
             self.insert_params = params
+            if self.ya_calificada:
+                return _resultado([])  # ON CONFLICT DO NOTHING
             return _resultado([{
                 "id_calificacion": uuid4(), "id_programacion": params["id_programacion"],
                 "id_solicitud": params["id_solicitud"], "calificacion": params["calificacion"],
@@ -169,12 +179,14 @@ async def test_auditor_asignado_califica_la_visita():
     visita = _visita()
     db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
     respuesta = await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR, *MATRIZ)
-    assert respuesta["mensaje"] == "Calificación registrada."
+    assert respuesta["mensaje"] == "Evaluación guardada de forma definitiva."
     assert respuesta["calificacion"]["excel"]["nombre"] == "matriz_evaluacion.xlsx"
     assert db.insert_params["id_auditor"] == AUDITOR["id_usuario"]
     assert db.insert_params["id_solicitud"] == str(visita["id_solicitud"])
     assert db.insert_params["calificacion"] == 85
-    assert any("ON CONFLICT (id_programacion, id_auditor)" in s for s in db.sql)
+    # Definitiva: nunca se reemplaza una evaluación ya guardada.
+    assert any("ON CONFLICT (id_programacion, id_auditor) DO NOTHING" in s for s in db.sql)
+    assert not any("DO UPDATE" in s for s in db.sql)
     assert db.commit.await_count == 1
     # Ya no se mira el rol (antes solo el líder): basta estar asignado.
     assert not any("lider" in s.lower() or "es_lider" in s for s in db.sql)
@@ -202,20 +214,26 @@ async def test_calificar_sin_matriz_responde_422_y_no_guarda(almacen_temporal):
 
 
 @pytest.mark.asyncio
-async def test_la_matriz_queda_guardada_y_se_puede_editar_sin_volver_a_subirla(almacen_temporal):
+async def test_la_evaluacion_guardada_es_definitiva_y_no_se_edita(almacen_temporal):
+    """03/12/2026: no hay borrador; después de guardar no se puede editar."""
+    from modules.calificacion_visitas.calificacion_service import MENSAJE_DEFINITIVA
+
     visita = _visita()
     db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
     await CalificacionVisitaService(db).guardar(visita["id_programacion"], VALIDO, AUDITOR, *MATRIZ)
     carpeta = almacen_temporal / evaluacion_excel.CARPETA / str(visita["id_programacion"])
     assert (carpeta / f"{AUDITOR['id_usuario']}.xlsx").read_bytes() == MATRIZ[1]
 
-    # Editar la calificación sin adjuntar otra conserva la matriz anterior.
-    db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"})
-    respuesta = await CalificacionVisitaService(db).guardar(
-        visita["id_programacion"], {**VALIDO, "calificacion": 60}, AUDITOR
-    )
-    assert respuesta["calificacion"]["excel"]["nombre"] == "matriz_evaluacion.xlsx"
-    assert db.commit.await_count == 1
+    # Intentar cambiarla (con o sin matriz nueva) responde 409 y no toca nada.
+    for archivo in ((), MATRIZ):
+        db = BaseFalsa(visita=visita, solicitud={"estado": "En revision"}, ya_calificada=True)
+        with pytest.raises(HTTPException) as error:
+            await CalificacionVisitaService(db).guardar(
+                visita["id_programacion"], {**VALIDO, "calificacion": 60}, AUDITOR, *archivo
+            )
+        assert error.value.status_code == 409 and error.value.detail == MENSAJE_DEFINITIVA
+        db.commit.assert_not_awaited()
+    assert (carpeta / f"{AUDITOR['id_usuario']}.xlsx").read_bytes() == MATRIZ[1]
 
 
 @pytest.mark.asyncio

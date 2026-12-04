@@ -63,10 +63,35 @@ async def preparar_modulo_certificados() -> None:
                     fecha_fin TIMESTAMP WITHOUT TIME ZONE
                 );
             """))
+            # Líder por expediente (documentacion/sql_lider_por_expediente.sql),
+            # ahora se aplica solo: el comité de cada expediente lo necesita.
+            await session.execute(text("""
+                ALTER TABLE asignacion_lider_comite
+                    ADD COLUMN IF NOT EXISTS id_solicitud UUID NULL
+                        REFERENCES solicitud (id_solicitud);
+            """))
+            await session.execute(text("""
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM pg_indexes
+                        WHERE tablename = 'asignacion_lider_comite'
+                          AND indexname = 'uq_asignacion_lider_comite_activa'
+                          AND indexdef NOT LIKE '%id_solicitud%'
+                    ) THEN
+                        DROP INDEX uq_asignacion_lider_comite_activa;
+                    END IF;
+                END $$;
+            """))
             await session.execute(text("""
                 CREATE UNIQUE INDEX IF NOT EXISTS uq_asignacion_lider_comite_activa
                     ON asignacion_lider_comite ((TRUE))
-                    WHERE fecha_fin IS NULL;
+                    WHERE fecha_fin IS NULL AND id_solicitud IS NULL;
+            """))
+            await session.execute(text("""
+                CREATE UNIQUE INDEX IF NOT EXISTS uq_asignacion_lider_comite_expediente_activa
+                    ON asignacion_lider_comite (id_solicitud)
+                    WHERE fecha_fin IS NULL AND id_solicitud IS NOT NULL;
             """))
             await session.execute(text("""
                 ALTER TABLE certificado

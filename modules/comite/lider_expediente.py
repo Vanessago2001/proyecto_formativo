@@ -1,10 +1,12 @@
 """
 Líder del Comité por expediente.
 
-Cada solicitud que evalúa el Comité es "un comité": el Coordinador elige su
-líder entre los miembros del Comité que PARTICIPARON en la evaluación de ese
-expediente en la ronda vigente. Ese líder firma el acta y el certificado de
-ese expediente (y nadie más). Puede ser distinto en cada expediente.
+Cada solicitud que evalúa el Comité es "un comité": el Coordinador arma su
+comité (modules/comite/comite_expediente.py) y elige su líder entre esos
+miembros, ANTES de la evaluación (03/12/2026; antes se elegía después, entre
+quienes habían participado). Ese líder decide si se otorga la certificación
+y firma el acta y el certificado de ese expediente (y nadie más). Puede ser
+distinto en cada expediente.
 
 "Participar" = haber registrado en `comite_accion` de esa solicitud, después
 de la última reapertura del dictamen ('reabrir-dictamen'), alguna de las
@@ -178,10 +180,16 @@ async def participantes(db: AsyncSession, id_solicitud) -> list[dict]:
 
 
 async def consultar(db: AsyncSession, id_solicitud) -> dict:
-    """Lo que necesita la pantalla del Coordinador: modo, líder actual y candidatos."""
+    """
+    Lo que necesita la pantalla del Coordinador: modo, líder actual y
+    candidatos. Desde el 03/12/2026 los candidatos son los miembros del
+    comité que el Coordinador armó para el expediente (comite_expediente.py).
+    """
+    from modules.comite.comite_expediente import miembros
+
     disponible = await modo_por_expediente(db)
     lider = await lider_de_expediente(db, id_solicitud)
-    candidatos = await participantes(db, id_solicitud) if disponible else []
+    candidatos = await miembros(db, id_solicitud) if disponible else []
     return {
         "expediente_id": str(id_solicitud),
         "disponible": disponible,
@@ -192,7 +200,9 @@ async def consultar(db: AsyncSession, id_solicitud) -> dict:
 
 
 async def asignar(db: AsyncSession, id_solicitud: UUID, id_usuario: UUID, actor: dict) -> dict:
-    """El Coordinador elige el líder del expediente entre quienes participaron."""
+    """El Coordinador cambia el líder del expediente por otro miembro de su comité."""
+    from modules.comite.comite_expediente import miembros
+
     if not await modo_por_expediente(db):
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MENSAJE_FALTA_SQL)
     await db.execute(text("SELECT pg_advisory_xact_lock(76139521, 11);"))
@@ -203,17 +213,35 @@ async def asignar(db: AsyncSession, id_solicitud: UUID, id_usuario: UUID, actor:
     if not solicitud.mappings().first():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="El expediente no existe o fue eliminado.")
 
-    candidatos = await participantes(db, id_solicitud)
-    elegido = next((c for c in candidatos if str(c["id_usuario"]) == str(id_usuario)), None)
+    candidatos = await miembros(db, id_solicitud)
+    elegido = next(
+        (c for c in candidatos if str(c["id_usuario"]) == str(id_usuario) and c.get("estado") == "Activo"),
+        None,
+    )
     if not elegido:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=(
-                "El líder debe ser un miembro activo del Comité que haya participado "
-                "en la evaluación de este expediente."
-            ),
+            detail="El líder debe ser un miembro activo del comité que el Coordinador asignó a este expediente.",
         )
+    resultado = await fijar(db, id_solicitud, id_usuario, actor)
+    await db.commit()
+    if not resultado["cambio"]:
+        return {"mensaje": f"{elegido['nombre']} ya es el líder de este expediente.", "lider": elegido}
+    return {
+        "mensaje": f"{elegido['nombre']} es ahora el líder del comité de este expediente.",
+        "lider": {**elegido, "id_asignacion": resultado["id_asignacion"]},
+        "certificados_reasignados": resultado["certificados_reasignados"],
+    }
 
+
+async def fijar(db: AsyncSession, id_solicitud, id_usuario, actor: dict | None) -> dict:
+    """
+    Deja a `id_usuario` como líder vigente del expediente (sin commit ni
+    validaciones de candidato: las hace quien llama). Los certificados del
+    expediente pendientes de firma pasan al nuevo líder.
+    """
+    if not await modo_por_expediente(db):
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=MENSAJE_FALTA_SQL)
     actual = await db.execute(text(f"""
         SELECT a.id_asignacion, a.id_usuario
         FROM asignacion_lider_comite a
@@ -222,8 +250,7 @@ async def asignar(db: AsyncSession, id_solicitud: UUID, id_usuario: UUID, actor:
     """), {"id_solicitud": str(id_solicitud)})
     anterior = actual.mappings().first()
     if anterior and str(anterior["id_usuario"]) == str(id_usuario):
-        await db.commit()
-        return {"mensaje": f"{elegido['nombre']} ya es el líder de este expediente.", "lider": elegido}
+        return {"cambio": False, "id_asignacion": str(anterior["id_asignacion"]), "certificados_reasignados": []}
     if anterior:
         await db.execute(text("""
             UPDATE asignacion_lider_comite SET fecha_fin = CURRENT_TIMESTAMP
@@ -238,29 +265,26 @@ async def asignar(db: AsyncSession, id_solicitud: UUID, id_usuario: UUID, actor:
     """), {
         "id_asignacion": str(nueva),
         "id_usuario": str(id_usuario),
-        "asignado_por": str(actor.get("id_usuario") or "") or None,
+        "asignado_por": str((actor or {}).get("id_usuario") or "") or None,
         "id_solicitud": str(id_solicitud),
     })
-    # Los certificados del expediente pendientes de firma pasan al nuevo líder.
     pendientes = await db.execute(text("""
         UPDATE certificado SET id_asignacion_lider = :id_asignacion
         WHERE id_solicitud = :id_solicitud
           AND TRIM(UPPER(estado_certificado)) = 'PENDIENTE_FIRMA'
         RETURNING id_certificado;
     """), {"id_asignacion": str(nueva), "id_solicitud": str(id_solicitud)})
-    certificados = [str(f["id_certificado"]) for f in pendientes.mappings().all()]
-    await db.commit()
     return {
-        "mensaje": f"{elegido['nombre']} es ahora el líder del comité de este expediente.",
-        "lider": {**elegido, "id_asignacion": str(nueva)},
-        "certificados_reasignados": certificados,
+        "cambio": True,
+        "id_asignacion": str(nueva),
+        "certificados_reasignados": [str(f["id_certificado"]) for f in pendientes.mappings().all()],
     }
 
 
 async def terminar_por_reapertura(db: AsyncSession, id_solicitud) -> None:
     """
-    Al reabrir el dictamen empieza una ronda nueva: el líder del expediente
-    se libera y el Coordinador elige de nuevo entre quienes participen ahora.
+    Al reabrir el dictamen empieza una ronda nueva: el líder y el comité del
+    expediente se liberan y el Coordinador arma uno nuevo.
     Sin el SQL aplicado no hay filas por expediente y no cambia nada.
     """
     await db.execute(text(f"""

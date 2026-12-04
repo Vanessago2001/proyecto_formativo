@@ -22,6 +22,13 @@ En UNA transacción:
      para programar la auditoría) a 'En revision': así entra en la bandeja
      "Expedientes" del Comité (pendientes = Radicada o En revision);
   6. commit. Si algo falla: rollback y se borra del disco lo escrito.
+
+03/12/2026: "el auditor no guarde como borrador la decisión sino que se
+guarde definitivamente, después de guardar no lo deje editar, y al guardarse
+se finalice la auditoría y se muestre al coordinador". Guardar la evaluación
+(`guardar_definitiva`, lo que usa "Calificar visita") ES finalizar la
+visita; la evaluación ya no se edita (calificacion_service.registrar). Una
+evaluación guardada antes de este cambio se conserva tal cual al finalizar.
 """
 
 from __future__ import annotations
@@ -86,21 +93,28 @@ class FinalizacionVisitaService:
             )
             # 2. Obligatorios (422): primero la evaluación, luego el Excel.
             valores = validar_calificacion(evaluacion)
-            excel = evaluacion_excel.validar_excel(archivo_nombre, archivo_contenido)
-            # 3. Calificación (sin commit).
+            previa = await self._evaluacion_previa(id_programacion, id_usuario)
+            excel = None
+            if not (previa and previa["metadatos"]):
+                excel = evaluacion_excel.validar_excel(archivo_nombre, archivo_contenido)
+            # 3. Calificación definitiva (sin commit). Si ya la había guardado
+            #    antes de este cambio, se conserva tal cual (no se edita).
             calificacion = await CalificacionVisitaService(self.db).registrar(
-                id_programacion, valores, usuario, exigir_inicio=True
+                id_programacion, valores, usuario, exigir_inicio=True, conservar_existente=True
             )
             id_solicitud = calificacion.pop("id_solicitud_visita", None) or calificacion.get("id_solicitud")
             creada = bool(calificacion.pop("creada", True))
             # 4. Excel (disco + base compartida si existe, en un SAVEPOINT).
-            escritas = [
-                evaluacion_excel.ruta_excel(id_programacion, id_usuario, excel.extension),
-                evaluacion_excel.ruta_metadatos(id_programacion, id_usuario),
-            ]
-            guardado = await evaluacion_excel.guardar_excel(
-                self.db, id_programacion, id_usuario, excel, usuario
-            )
+            if excel is not None:
+                escritas = [
+                    evaluacion_excel.ruta_excel(id_programacion, id_usuario, excel.extension),
+                    evaluacion_excel.ruta_metadatos(id_programacion, id_usuario),
+                ]
+                guardado = await evaluacion_excel.guardar_excel(
+                    self.db, id_programacion, id_usuario, excel, usuario
+                )
+            else:
+                guardado = {"metadatos": previa["metadatos"]}
             # 5. ¿Pasa al Comité?
             transicion = await self._pasar_a_comite(id_solicitud, usuario)
             await self.db.commit()
@@ -148,6 +162,44 @@ class FinalizacionVisitaService:
             "paso_a_comite": transicion["paso_a_comite"],
             "visitas_pendientes": transicion["visitas_pendientes"],
         }
+
+    async def _evaluacion_previa(self, id_programacion: UUID, id_usuario: UUID) -> dict | None:
+        """Evaluación que el auditor guardó antes (cuando se podía editar), con su matriz."""
+        resultado = await self.db.execute(text("""
+            SELECT id_calificacion FROM calificacion_visita
+            WHERE id_programacion = :id_programacion AND id_auditor = :id_auditor;
+        """), {"id_programacion": str(id_programacion), "id_auditor": str(id_usuario)})
+        if not resultado.mappings().first():
+            return None
+        return {"metadatos": await evaluacion_excel.leer_metadatos(self.db, id_programacion, id_usuario)}
+
+    async def guardar_definitiva(
+        self,
+        id_programacion: UUID,
+        usuario: dict,
+        datos: dict,
+        archivo_nombre: str | None,
+        archivo_contenido: bytes | None,
+    ) -> dict:
+        """
+        "Calificar visita": la evaluación se guarda definitivamente y con eso
+        se finaliza la auditoría (pasa al Comité y el Coordinador la ve
+        finalizada). Si otro auditor ya la finalizó, solo se registra la
+        evaluación de este auditor, también definitiva.
+        """
+        resultado = await self.db.execute(text("""
+            SELECT estado FROM programacion_visita WHERE id_programacion = :id;
+        """), {"id": str(id_programacion)})
+        fila = resultado.mappings().first()
+        estado = str((fila or {}).get("estado") or "").strip().upper()
+        if fila and estado not in ESTADOS_VISITA_CERRADA:
+            return await self.finalizar(
+                id_programacion, usuario, (datos or {}).get("observaciones"), datos,
+                archivo_nombre, archivo_contenido,
+            )
+        return await CalificacionVisitaService(self.db).guardar(
+            id_programacion, datos, usuario, archivo_nombre, archivo_contenido
+        )
 
     async def _pasar_a_comite(self, id_solicitud, usuario: dict) -> dict:
         """Aprobada (por el Coordinador) → En revision cuando no quedan visitas por finalizar.

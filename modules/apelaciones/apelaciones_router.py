@@ -2,7 +2,7 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,10 +42,19 @@ class RequerimientoCreate(BaseModel):
 class DecisionCreate(BaseModel):
     decision: str = Field(..., pattern=r"^(APROBADA|RECHAZADA|CANCELADA)$")
     observaciones: Optional[str] = None
+    # La decisión (aprobada o no) la firma el líder del comité al registrarla.
+    password_firma: Optional[str] = None
+
+
+class DecisionFirmada(BaseModel):
+    observaciones: Optional[str] = None
+    password_firma: Optional[str] = None
 
 
 class ComitéAssignmentRequest(BaseModel):
     miembros_comite: list[UUID] = Field(..., min_length=1)
+    # Líder del comité de la apelación: uno de los miembros. Solo él decide y firma.
+    id_lider: Optional[UUID] = None
     id_auditor_evaluador: Optional[UUID] = None
 
 
@@ -195,13 +204,15 @@ async def asignar_comite_apelacion(
     id: UUID,
     data: ComitéAssignmentRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(require_role(["comite", "admin"]))
+    current_user: dict = Depends(require_role(["admin"]))
 ):
+    """Solo el Coordinador arma el comité de la apelación y elige su líder."""
     try:
         return await ApelacionesService(db).assign_committee(
             id,
             data.miembros_comite,
             data.id_auditor_evaluador,
+            data.id_lider,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -254,7 +265,7 @@ async def solicitar_info_adicional(
     id: UUID,
     data: RequerimientoCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(require_role(["comite", "admin"]))
+    current_user: dict = Depends(require_role(["comite"]))
 ):
     updated = await ApelacionesService(db).solicitar_info_adicional(
         id, data.requerimiento, current_user, data.observaciones
@@ -269,9 +280,12 @@ async def resolver_apelacion(
     id: UUID,
     data: DecisionCreate,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(require_role(["comite", "admin"]))
+    current_user: dict = Depends(require_role(["comite"]))
 ):
-    updated = await ApelacionesService(db).registrar_decision_final(id, data.decision, data.observaciones, current_user)
+    """Solo el líder del comité de la apelación decide; aprobada o no, la firma."""
+    updated = await ApelacionesService(db).registrar_decision_final(
+        id, data.decision, data.observaciones, current_user, data.password_firma
+    )
     if not updated:
         raise HTTPException(status_code=404, detail="Apelación no encontrada.")
     return {
@@ -280,16 +294,21 @@ async def resolver_apelacion(
         "observaciones": data.observaciones,
         # Si la apelación se aprobó: estado de la solicitud y borrador del certificado.
         "certificacion": updated.get("certificacion"),
+        "acta": updated.get("acta"),
     }
 
 
 @router.post("/{id}/aprobar")
 async def aprobar_apelacion(
     id: UUID,
+    data: Optional[DecisionFirmada] = None,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(require_role(["comite", "admin"]))
+    current_user: dict = Depends(require_role(["comite"]))
 ):
-    updated = await ApelacionesService(db).cambiar_estado_dictamen(id, "APROBADA", current_user)
+    data = data or DecisionFirmada()
+    updated = await ApelacionesService(db).registrar_decision_final(
+        id, "APROBADA", data.observaciones, current_user, data.password_firma
+    )
     if not updated:
         raise HTTPException(status_code=404, detail="Apelación no encontrada.")
     return updated
@@ -298,10 +317,14 @@ async def aprobar_apelacion(
 @router.post("/{id}/rechazar")
 async def rechazar_apelacion(
     id: UUID,
+    data: Optional[DecisionFirmada] = None,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(require_role(["comite", "admin"]))
+    current_user: dict = Depends(require_role(["comite"]))
 ):
-    updated = await ApelacionesService(db).cambiar_estado_dictamen(id, "RECHAZADA", current_user)
+    data = data or DecisionFirmada()
+    updated = await ApelacionesService(db).registrar_decision_final(
+        id, "RECHAZADA", data.observaciones, current_user, data.password_firma
+    )
     if not updated:
         raise HTTPException(status_code=404, detail="Apelación no encontrada.")
     return updated
@@ -311,7 +334,7 @@ async def rechazar_apelacion(
 async def notificar_dictamen_final(
     id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(require_role(["comite", "admin"]))
+    current_user: dict = Depends(require_role(["comite"]))
 ):
     updated = await ApelacionesService(db).cambiar_estado_dictamen(id, "NOTIFICADA", current_user)
     if not updated:
@@ -327,9 +350,27 @@ async def notificar_dictamen_final(
 async def cerrar_apelacion_definitivamente(
     id: UUID,
     db: AsyncSession = Depends(get_db),
-    current_user: dict = Depends(require_role(["comite", "admin"]))
+    current_user: dict = Depends(require_role(["comite"]))
 ):
     updated = await ApelacionesService(db).cambiar_estado_dictamen(id, "CERRADA", current_user)
     if not updated:
         raise HTTPException(status_code=404, detail="Apelación no encontrada.")
     return updated
+
+
+@router.get("/{id}/acta")
+async def descargar_acta_de_la_decision(
+    id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(require_role(["empresa", "comite", "admin", "auxiliar"], auxiliar=delegable("APE-009")))
+):
+    """Acta firmada por el líder con la decisión de la apelación (aprobada o no)."""
+    archivo = await ApelacionesService(db).descargar_acta(id, current_user)
+    if not archivo:
+        raise HTTPException(status_code=404, detail="La apelación todavía no tiene acta firmada.")
+    contenido, nombre = archivo
+    return Response(
+        content=contenido,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"', "Cache-Control": "no-store"},
+    )

@@ -14,6 +14,19 @@ def resultado_falso(fila=None):
     return resultado
 
 
+@pytest.fixture(autouse=True)
+def comite_del_expediente_permitido(monkeypatch):
+    """
+    Quién puede registrar cada acción (líder / miembros del comité del
+    expediente) se prueba en tests/test_comite_por_expediente.py; aquí se da
+    por cumplido para seguir la transacción consulta a consulta.
+    """
+    from modules.comite import comite_expediente
+
+    monkeypatch.setattr(comite_expediente, "exigir_permiso_accion", AsyncMock())
+    monkeypatch.setattr(comite_expediente, "terminar_por_reapertura", AsyncMock())
+
+
 @pytest.mark.asyncio
 async def test_aprobar_guarda_accion_y_actualiza_estado_en_una_transaccion(monkeypatch):
     # La exigencia de la calificación del auditor líder se prueba en

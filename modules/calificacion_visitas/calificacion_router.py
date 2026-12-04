@@ -37,16 +37,19 @@ async def guardar_calificacion(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Registra o edita la calificación (1 a 100 %), los comentarios y la matriz de evaluación.
+    """Guarda DEFINITIVAMENTE la evaluación (1 a 100 %), los comentarios y la matriz,
+    y con eso finaliza la auditoría (no hay borrador ni edición posterior).
 
     multipart/form-data: calificacion, comentario_visita, situaciones_encontradas,
     oportunidades_mejora y archivo (matriz en Excel .xlsx/.xls, máx. 10 MB).
     La matriz es obligatoria si el auditor aún no la ha subido para esa visita;
     si ya la subió, un archivo nuevo la reemplaza. También acepta JSON (sin archivo).
     """
+    from modules.calificacion_visitas.finalizacion_service import FinalizacionVisitaService
+
     datos, nombre, contenido = await _leer_formulario(request)
-    return await CalificacionVisitaService(db).guardar(
-        id_programacion, datos, current_user, nombre, contenido
+    return await FinalizacionVisitaService(db).guardar_definitiva(
+        id_programacion, current_user, datos, nombre, contenido
     )
 
 

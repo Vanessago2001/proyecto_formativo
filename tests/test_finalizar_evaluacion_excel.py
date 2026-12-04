@@ -75,6 +75,16 @@ class BaseFinalizacion:
         self.sentencias.append(sql)
         if "AS impedimento" in sql:
             return ResultadoFalso([{"impedimento": self.impedido}])
+        if "AS visible" in sql:
+            # El miembro del Comité de estas pruebas hace parte del comité del expediente.
+            return ResultadoFalso([{"visible": True}])
+        if "SELECT estado FROM programacion_visita WHERE id_programacion = :id" in sql:
+            return ResultadoFalso([{"estado": self.visita["estado"]}])
+        if "SELECT id_calificacion FROM calificacion_visita" in sql:
+            # ¿El auditor ya había guardado su evaluación? (definitiva)
+            return ResultadoFalso([self.calificacion] if self.calificacion else [])
+        if "FALSE AS creada" in sql:
+            return ResultadoFalso([{**self.calificacion, "creada": False}] if self.calificacion else [])
         if "SELECT id_programacion, estado FROM programacion_visita" in sql:
             return ResultadoFalso([dict(self.visita)])
         if "FROM detalle_programacion_auditor d" in sql and "LEFT JOIN usuario" in sql and "rol_auditor" in sql:
@@ -91,6 +101,9 @@ class BaseFinalizacion:
         if "FROM solicitud s" in sql and "FOR UPDATE OF s" in sql:
             return ResultadoFalso([dict(self.solicitud)])
         if "INSERT INTO calificacion_visita" in sql:
+            if self.calificacion:
+                # ON CONFLICT DO NOTHING: la evaluación es definitiva, no se reemplaza.
+                return ResultadoFalso([])
             self.calificacion = {
                 "id_calificacion": uuid4(), "id_programacion": params["id_programacion"],
                 "id_solicitud": params["id_solicitud"], "id_auditor": params["id_auditor"],
@@ -425,7 +438,8 @@ async def test_calificar_una_solicitud_aprobada_por_el_coordinador_se_permite(al
 
 
 async def test_calificar_por_http_con_la_matriz_la_guarda_y_el_comite_la_descarga(cliente, almacen_temporal):
-    db = BaseFinalizacion(estado_solicitud="En revision")
+    """Calificar = guardar definitivamente y finalizar la auditoría (03/12/2026)."""
+    db = BaseFinalizacion(estado_solicitud="Aprobada")
     async with cliente(db, AUDITOR) as http:
         sin_matriz = await http.put(
             f"/calificacion-visitas/programacion/{db.id_programacion}",
@@ -433,15 +447,31 @@ async def test_calificar_por_http_con_la_matriz_la_guarda_y_el_comite_la_descarg
             files={"_": ("", b"", "application/octet-stream")},
         )
         assert sin_matriz.status_code == 422
-        assert "matriz de evaluación" in sin_matriz.json()["detail"]
+        assert "Excel" in sin_matriz.json()["detail"]
+        # Sin matriz no se finaliza nada: la transacción se deshace.
+        assert db.commits == 0 and db.rollbacks >= 1 and db.calificacion is None
+        db.visita["estado"] = "Confirmada"  # (el doble no modela el rollback)
 
         respuesta = await http.put(
             f"/calificacion-visitas/programacion/{db.id_programacion}",
             data={"calificacion": "75", "comentario_visita": "Visita completa y ordenada."},
             files={"archivo": ("matriz.xlsx", _xlsx(), TIPO_XLSX)},
         )
-    assert respuesta.status_code == 200, respuesta.text
-    assert respuesta.json()["calificacion"]["excel"]["nombre"] == "matriz.xlsx"
+        assert respuesta.status_code == 200, respuesta.text
+        assert respuesta.json()["excel"]["nombre"] == "matriz.xlsx"
+        # Al guardar se finalizó la auditoría y el expediente pasó al Comité.
+        assert respuesta.json()["estado"] == "Finalizada"
+        assert db.visita["estado"] != "Confirmada"
+        assert respuesta.json()["paso_a_comite"] is True
+
+        # Después de guardar ya no se puede editar.
+        otra = await http.put(
+            f"/calificacion-visitas/programacion/{db.id_programacion}",
+            data={"calificacion": "40", "comentario_visita": "Quiero cambiar la nota."},
+            files={"archivo": ("otra.xlsx", _xlsx(), TIPO_XLSX)},
+        )
+        assert otra.status_code == 409
+        assert db.calificacion["calificacion"] == 75
 
     async with cliente(db, COMITE) as http:
         descarga = await http.get(
@@ -458,3 +488,24 @@ def test_la_ventana_de_calificar_permite_adjuntar_la_matriz():
     cuerpo = html[html.index("async function guardarCalificacion"):]
     cuerpo = cuerpo[:cuerpo.index("\n        }\n")]
     assert "new FormData()" in cuerpo and "formulario.append('archivo'" in cuerpo
+
+
+async def test_evaluacion_guardada_antes_del_cambio_se_finaliza_sin_editarla(cliente, almacen_temporal):
+    """Si el auditor la había guardado cuando aún se podía editar, al finalizar se conserva tal cual."""
+    db = BaseFinalizacion()
+    db.calificacion = {
+        "id_calificacion": uuid4(), "id_programacion": db.id_programacion, "id_solicitud": db.id_solicitud,
+        "id_auditor": AUDITOR["id_usuario"], "calificacion": 90,
+        "comentario_visita": "Evaluación guardada antes.", "situaciones_encontradas": None,
+        "oportunidades_mejora": None, "fecha_registro": datetime.now(), "fecha_actualizacion": None,
+    }
+    async with cliente(db, AUDITOR) as http:
+        respuesta = await http.put(
+            f"/calificacion-visitas/programacion/{db.id_programacion}",
+            data={"calificacion": "30", "comentario_visita": "Intento cambiar la nota al finalizar."},
+            files={"archivo": ("matriz.xlsx", _xlsx(), TIPO_XLSX)},
+        )
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["estado"] == "Finalizada"
+    assert respuesta.json()["calificacion"]["calificacion"] == 90
+    assert db.calificacion["calificacion"] == 90

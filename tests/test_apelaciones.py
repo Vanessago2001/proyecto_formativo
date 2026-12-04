@@ -50,6 +50,27 @@ async def test_crear_apelacion_generar_radicado_y_estado_inicial(mock_db_session
 @pytest.mark.asyncio
 async def test_comite_no_puede_incluir_auditor_en_apelacion(mock_db_session):
     auditor = uuid4()
+    # Solo el Coordinador arma el comité de la apelación (03/12/2026).
+    app.dependency_overrides[get_current_user] = lambda: {
+        "id_usuario": str(uuid4()), "role_name": "Coordinador"
+    }
+    app.dependency_overrides[get_db] = lambda: mock_db_session
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        response = await ac.post(
+            f"/api/apelaciones/{ID_APELACION}/asignar-comite",
+            json={"miembros_comite": [str(auditor)], "id_lider": str(auditor), "id_auditor_evaluador": str(auditor)},
+        )
+
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "auditor" in response.json()["detail"].lower()
+
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_el_comite_no_arma_el_comite_de_la_apelacion(mock_db_session):
+    miembro = uuid4()
     app.dependency_overrides[get_current_user] = lambda: {
         "id_usuario": str(uuid4()), "role_name": "Comité"
     }
@@ -58,12 +79,10 @@ async def test_comite_no_puede_incluir_auditor_en_apelacion(mock_db_session):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         response = await ac.post(
             f"/api/apelaciones/{ID_APELACION}/asignar-comite",
-            json={"miembros_comite": [str(auditor)], "id_auditor_evaluador": str(auditor)},
+            json={"miembros_comite": [str(miembro)], "id_lider": str(miembro)},
         )
 
-    assert response.status_code == status.HTTP_400_BAD_REQUEST
-    assert "auditor" in response.json()["detail"].lower()
-
+    assert response.status_code == status.HTTP_403_FORBIDDEN
     app.dependency_overrides.clear()
 
 

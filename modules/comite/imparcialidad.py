@@ -78,6 +78,7 @@ def sql_impedimento(
     columna_solicitud: str,
     parametro_usuario: str = "imp_usuario",
     columna_apelacion_propia: str | None = None,
+    expresion_usuario: str | None = None,
 ) -> str:
     """
     Expresión SQL con el motivo ('apelacion' o 'solicitud') por el que el
@@ -86,8 +87,10 @@ def sql_impedimento(
 
     `columna_apelacion_propia`: al listar apelaciones, la apelación de la
     fila no impide a quien la decidió (sí las demás de la misma solicitud).
+    `expresion_usuario`: en lugar del parámetro, una expresión SQL de texto
+    con el id del usuario (para evaluar varios usuarios en una consulta).
     """
-    u = f":{parametro_usuario}"
+    u = expresion_usuario or f":{parametro_usuario}"
     s = columna_solicitud
     decisiones = ", ".join(f"'{a}'" for a in ACCIONES_DE_DECISION)
     decididas = ", ".join(f"'{e}'" for e in ESTADOS_APELACION_DECIDIDA)
@@ -116,16 +119,23 @@ def filtro_visible(
     params: dict,
     columna_apelacion_propia: str | None = None,
     permitir_lider: bool = False,
+    exigir_miembro: bool = False,
 ) -> str:
     """
     Condición SQL (" AND ...") que oculta al miembro del Comité lo que tiene
     impedido; "" para los demás roles. Agrega el parámetro a `params`.
     Con `permitir_lider` el líder del expediente lo sigue viendo.
+    Con `exigir_miembro` además solo ve los expedientes de cuyo comité hace
+    parte (los que le asignó el Coordinador), ver comite_expediente.py.
     """
     if not aplica_a(usuario):
         return ""
     params["imp_usuario"] = id_de(usuario)
     condicion = f"({sql_impedimento(columna_solicitud, 'imp_usuario', columna_apelacion_propia)}) IS NULL"
+    if exigir_miembro:
+        from modules.comite.comite_expediente import sql_puede_ver
+
+        condicion = f"({condicion} AND {sql_puede_ver(columna_solicitud, ':imp_usuario')})"
     if permitir_lider:
         from modules.comite.lider_expediente import sql_id_lider_expediente
 
@@ -151,12 +161,19 @@ async def exigir_imparcialidad(
     id_solicitud: UUID | str,
     usuario: dict | None,
     permitir_lider: bool = False,
+    exigir_miembro: bool = True,
 ) -> None:
     """
-    404 si el miembro del Comité está impedido (no se revela que existe).
+    404 si el miembro del Comité está impedido (no se revela que existe) o,
+    con `exigir_miembro`, si no hace parte del comité de ese expediente.
     Con `permitir_lider`, el líder del comité de ese expediente pasa (firmas).
     """
     motivo = await motivo_impedimento(db, id_solicitud, usuario)
+    if not motivo and exigir_miembro and aplica_a(usuario):
+        from modules.comite.comite_expediente import puede_ver
+
+        if not await puede_ver(db, id_solicitud, usuario):
+            motivo = "no-miembro"
     if not motivo:
         return
     if permitir_lider:

@@ -664,7 +664,8 @@
 
     .auditor-elegible {
       display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
+      /* casilla · datos · líder · competencias (mismo diseño que en Comité > Expedientes) */
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
       align-items: center;
       gap: 14px;
       padding: 14px 16px;
@@ -678,7 +679,16 @@
       border-color: #f3d28b;
     }
 
-    .auditor-elegible input[type="checkbox"] {
+    .auditor-elegible-lider {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .auditor-elegible input[type="checkbox"],
+    .auditor-elegible input[type="radio"] {
       width: 18px;
       height: 18px;
       accent-color: var(--verde-600);
@@ -805,7 +815,8 @@
       .modal-comite-body,
       .modal-comite-footer { padding: 14px; }
       .auditor-elegible { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
-      .auditor-elegible > button { grid-column: 2; justify-self: start; }
+      .auditor-elegible > button,
+      .auditor-elegible > label.auditor-elegible-lider { grid-column: 2; justify-self: start; }
       .comite-paginacion { gap: 8px; }
       .comite-paginacion .btn { padding-inline: 9px; }
       .competencia-card dl { grid-template-columns: 1fr; gap: 3px; }
@@ -1038,9 +1049,17 @@
           <article class="expediente-bloque" style="margin-top: 18px;">
             <h3 class="side-title" id="tituloRespuestaComite">Respuesta del comité</h3>
             <textarea id="comentariosComite" aria-labelledby="tituloRespuestaComite" placeholder="Fundamento de la decisión. Lo verá la empresa."></textarea>
+            <!-- Solo el líder del comité de la apelación decide; aprobada o no, la firma al registrarla. -->
+            <div class="stack" id="bloqueFirmaApelacion" style="margin-top: 12px;">
+              <label for="passwordFirmaApelacion">Contraseña de firma del líder</label>
+              <input id="passwordFirmaApelacion" type="password" autocomplete="off"
+                     placeholder="Se firma el acta de la decisión (aprobada o no aprobada)" />
+              <small class="hint">La contraseña de firma se crea en Comité &gt; Pendientes de firma.</small>
+            </div>
             <div class="actions" style="margin-top: 18px;">
-              <button class="btn btn-primario primary" id="btnAprobar" type="button">Aprobar apelación</button>
-              <button class="btn btn-peligro danger" id="btnRechazar" type="button">Rechazar apelación</button>
+              <button class="btn btn-primario primary" id="btnAprobar" type="button">Aprobar y firmar</button>
+              <button class="btn btn-peligro danger" id="btnRechazar" type="button">No aprobar y firmar</button>
+              <button class="btn btn-secundario secondary" id="btnDescargarActaApelacion" type="button" style="display:none;">Descargar acta firmada</button>
             </div>
             <p class="hint" id="avisoDecision"></p>
           </article>
@@ -1072,7 +1091,8 @@
           <div class="modal-comite-header">
             <div>
               <h2 id="modalAsignarComiteTitulo">Asignar comité de la apelación</h2>
-              <p>Seleccione auditores con postulación aprobada. Los miembros ya asignados se conservan; quienes evaluaron la solicitud original no se pueden asignar.</p>
+              <p>Seleccione los miembros (Comité o auditores con postulación aprobada) y marque a uno como <strong>líder</strong>: solo el líder decide la apelación y la firma. Quienes evaluaron la solicitud original no se pueden asignar.</p>
+              <p id="resumenLiderApelacion" class="hint" aria-live="polite"></p>
             </div>
             <button class="btn btn-secundario secondary" id="btnCerrarAsignarComite" type="button" aria-label="Cerrar modal">Cerrar</button>
           </div>
@@ -1127,6 +1147,9 @@
       paginaComite: 1,
       competenciasPorAuditor: new Map(),
       asignandoComite: false,
+      comiteLider: null,      // líder elegido en el modal de asignación
+      soyLider: false,        // el usuario es el líder del comité de la apelación abierta
+      actaApelacion: null,    // acta firmada de la decisión, si ya existe
     };
 
     function parseUserRole() {
@@ -1239,6 +1262,21 @@
         const normalizado = normalizarRol(role);
         return normalizado.includes('admin') || normalizado.includes('coordinador') || normalizado.includes('auxiliar');
       });
+    }
+
+    // Solo el rol Comité (no el Coordinador) participa en la decisión.
+    function esMiembroComite() {
+      const roles = Array.isArray(state.role) ? state.role : [state.role];
+      return roles.some((role) => normalizarRol(role).startsWith('comit'));
+    }
+
+    function miIdUsuario() {
+      try {
+        const datos = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+        return String(datos.user_id || datos.id_usuario || '');
+      } catch (_) {
+        return '';
+      }
     }
 
     function esEmpresa() {
@@ -1511,10 +1549,13 @@
       }
       contenedor.innerHTML = miembros.map((item) => `
         <div class="support-item">
-          <strong>${escapeHtml(item.nombre || 'Miembro del comité')}</strong>
+          <strong>${escapeHtml(item.nombre || 'Miembro del comité')}${item.es_lider ? ' · Líder del comité' : ''}</strong>
           <small>${escapeHtml(item.correo || '')}</small>
         </div>
       `).join('');
+      if (!miembros.some((item) => item.es_lider)) {
+        contenedor.innerHTML += '<div class="empty-state">Falta que el Coordinador elija el líder del comité.</div>';
+      }
     }
 
     function pintarEvidenciasDelExpediente(evidencias) {
@@ -1559,6 +1600,10 @@
         pintarSolicitudOriginal(expediente.solicitud_original);
         pintarEvaluacionPrevia(expediente.evaluacion_previa);
         state.comiteAsignado = (expediente.comite_asignado || []).length;
+        const miId = miIdUsuario();
+        state.soyLider = (expediente.comite_asignado || []).some((m) => m.es_lider && String(m.id_usuario) === miId);
+        state.hayLider = (expediente.comite_asignado || []).some((m) => m.es_lider);
+        state.actaApelacion = expediente.acta || null;
         pintarComiteAsignado(expediente.comite_asignado);
         pintarEvidenciasDelExpediente(expediente.evidencias);
         actualizarDisponibilidad();
@@ -1592,7 +1637,15 @@
 
     function actualizarBotonAsignarComite() {
       const boton = document.getElementById('btnAsignarComite');
-      boton.disabled = state.asignandoComite || !state.currentAppealId || state.comiteSeleccionados.size === 0;
+      if (state.comiteLider && !state.comiteSeleccionados.has(state.comiteLider)) state.comiteLider = null;
+      const lider = state.comiteElegible.find((item) => String(item.id_usuario) === state.comiteLider);
+      const resumen = document.getElementById('resumenLiderApelacion');
+      if (resumen) {
+        resumen.textContent = state.comiteSeleccionados.size
+          ? `${state.comiteSeleccionados.size} miembro(s) · ${lider ? 'líder: ' + (lider.nombre || lider.correo) : 'falta elegir el líder'}`
+          : '';
+      }
+      boton.disabled = state.asignandoComite || !state.currentAppealId || state.comiteSeleccionados.size === 0 || !lider;
     }
 
     function pintarComiteElegible() {
@@ -1638,6 +1691,10 @@
               <small>${escapeHtml(item.correo || '')}</small>
               <div class="auditor-elegible-estados">${estados}</div>
             </div>
+            <label class="auditor-elegible-lider">
+              <input type="radio" name="liderApelacion" data-lider-id="${escapeHtml(id)}"
+                     ${state.comiteLider === id ? 'checked' : ''} ${seleccionado ? '' : 'disabled'}> Líder
+            </label>
             <button class="btn btn-secundario btn-sm secondary" type="button"
                     data-ver-competencias="${escapeHtml(id)}">Ver competencias</button>
           </article>
@@ -1666,6 +1723,8 @@
             .filter((item) => item.asignado && !item.ya_evaluo)
             .map((item) => String(item.id_usuario))
         );
+        const liderActual = miembros.find((item) => item.es_lider && !item.ya_evaluo);
+        state.comiteLider = liderActual ? String(liderActual.id_usuario) : null;
         state.paginaComite = 1;
         pintarComiteElegible();
       } catch (error) {
@@ -1754,6 +1813,10 @@
         setAlert('Seleccione al menos un miembro para el comité de la apelación.', 'error');
         return;
       }
+      if (!state.comiteLider || !state.comiteSeleccionados.has(state.comiteLider)) {
+        setAlert('Elija el líder del comité de la apelación entre los miembros seleccionados.', 'error');
+        return;
+      }
       if (state.comiteElegible.some((item) => item.ya_evaluo && state.comiteSeleccionados.has(String(item.id_usuario)))) {
         setAlert('No se puede asignar a quien evaluó la solicitud original.', 'error');
         return;
@@ -1771,13 +1834,15 @@
         const respuesta = await api(`/api/apelaciones/${state.currentAppealId}/asignar-comite`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ miembros_comite: seleccionados }),
+          body: JSON.stringify({ miembros_comite: seleccionados, id_lider: state.comiteLider }),
         });
         if (!respuesta) throw new Error('No se recibió confirmación de la asignación del comité.');
         const seleccionadosSet = new Set(seleccionados);
         const miembrosAsignados = state.comiteElegible
           .filter((item) => seleccionadosSet.has(String(item.id_usuario)))
-          .map((item) => ({ nombre: item.nombre, correo: item.correo }));
+          .map((item) => ({ nombre: item.nombre, correo: item.correo, id_usuario: item.id_usuario,
+                            es_lider: String(item.id_usuario) === state.comiteLider }));
+        state.hayLider = true;
         state.comiteAsignado = miembrosAsignados.length;
         pintarComiteAsignado(miembrosAsignados);
         actualizarDisponibilidad();
@@ -1810,7 +1875,8 @@
     // Lo que se ve dentro de la revisión de una apelación, según el rol.
     function seccionesDeRevision() {
       const secciones = ['expediente', 'requerimientos'];
-      if (esComite()) secciones.push('decision');
+      // El Coordinador consulta y arma el comité; decide el líder del comité.
+      if (esMiembroComite()) secciones.push('decision');
       return secciones;
     }
 
@@ -1933,16 +1999,24 @@
       // Pedir información exige haber escrito qué documentos se piden.
       const documentos = (document.getElementById('documentosRequeridos') || {}).value || '';
       habilitar('btnSolicitarInfo', abierta && documentos.trim().length >= 10);
-      // Decidir exige que haya comité asignado y la apelación siga abierta.
-      const puedeDecidir = abierta && state.comiteAsignado > 0;
-      habilitar('btnAprobar', puedeDecidir);
-      habilitar('btnRechazar', puedeDecidir);
+      // Decidir (y firmar) es solo del líder del comité de la apelación.
+      const puedeDecidir = abierta && state.comiteAsignado > 0 && state.soyLider;
+      mostrar('btnAprobar', state.soyLider);
+      mostrar('btnRechazar', state.soyLider);
+      mostrar('bloqueFirmaApelacion', state.soyLider && abierta);
+      const firma = (document.getElementById('passwordFirmaApelacion') || {}).value || '';
+      habilitar('btnAprobar', puedeDecidir && firma.length > 0);
+      habilitar('btnRechazar', puedeDecidir && firma.length > 0);
+      mostrar('btnDescargarActaApelacion', Boolean(state.actaApelacion));
 
       const aviso = document.getElementById('avisoDecision');
       if (aviso) {
         if (!hayApelacion) aviso.textContent = 'Abra una apelación de la bandeja.';
         else if (!estaAbierta()) aviso.textContent = `La apelación está ${state.estado} y ya no admite decisiones.`;
-        else if (!state.comiteAsignado) aviso.textContent = 'Primero la administración debe asignar el comité de la apelación.';
+        else if (!state.comiteAsignado) aviso.textContent = 'Primero el Coordinador debe asignar el comité de la apelación.';
+        else if (!state.hayLider) aviso.textContent = 'El Coordinador aún no elige el líder del comité de esta apelación.';
+        else if (!state.soyLider) aviso.textContent = 'Solo el líder del comité de esta apelación decide si se aprueba y la firma. Usted puede pedir más información.';
+        else if (!firma) aviso.textContent = 'Escriba su contraseña de firma: la decisión se firma al registrarla.';
         else aviso.textContent = '';
       }
 
@@ -2201,11 +2275,38 @@
       }
     }
 
+    async function descargarActaApelacion() {
+      if (!state.currentAppealId) return;
+      try {
+        const respuesta = await fetch(`/api/apelaciones/${state.currentAppealId}/acta`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!respuesta.ok) {
+          const cuerpo = await respuesta.json().catch(() => null);
+          throw new Error((cuerpo && cuerpo.detail) || 'No se pudo descargar el acta.');
+        }
+        const blob = await respuesta.blob();
+        const enlace = document.createElement('a');
+        enlace.href = URL.createObjectURL(blob);
+        enlace.download = 'acta-apelacion.pdf';
+        enlace.click();
+        setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+      } catch (error) {
+        setAlert(error.message, 'error');
+      }
+    }
+
     async function resolverApelacion(decision) {
       if (!state.currentAppealId) {
         setAlert('Debe cargar la apelación antes de emitir una decisión.', 'error');
         return;
       }
+      if (!document.getElementById('passwordFirmaApelacion').value) {
+        setAlert('Escriba su contraseña de firma: la decisión de la apelación se firma al registrarla.', 'error');
+        return;
+      }
+      const texto = decision === 'APROBADA' ? 'APROBAR' : 'NO APROBAR';
+      if (!window.confirm(`¿${texto} la apelación y firmar el acta de la decisión? No se puede deshacer.`)) return;
 
       try {
         const data = await api(`/api/apelaciones/${state.currentAppealId}/resolve`, {
@@ -2214,12 +2315,16 @@
           body: JSON.stringify({
             decision,
             observaciones: document.getElementById('comentariosComite').value || 'Decisión registrada por el comité.',
+            password_firma: document.getElementById('passwordFirmaApelacion').value,
           }),
         });
 
         if (data) {
+          document.getElementById('passwordFirmaApelacion').value = '';
           renderStatus(data.estado || decision);
-          let mensaje = `La apelación fue ${decision.toLowerCase()} correctamente.`;
+          if (data.acta) state.actaApelacion = data.acta;
+          actualizarDisponibilidad();
+          let mensaje = `La apelación fue ${decision === 'APROBADA' ? 'aprobada' : 'no aprobada'} y el acta quedó firmada.`;
           const certificado = data.certificacion && data.certificacion.certificado;
           if (decision === 'APROBADA' && certificado) {
             mensaje += certificado.creado
@@ -2248,6 +2353,8 @@
       evento.target.value = '';          // permite volver a elegir el mismo archivo
     });
     document.getElementById('documentosRequeridos').addEventListener('input', actualizarDisponibilidad);
+    document.getElementById('passwordFirmaApelacion').addEventListener('input', actualizarDisponibilidad);
+    document.getElementById('btnDescargarActaApelacion').addEventListener('click', descargarActaApelacion);
     document.getElementById('btnAbrirAsignarComite').addEventListener('click', abrirModalAsignarComite);
     document.getElementById('btnCerrarAsignarComite').addEventListener('click', () => {
       document.getElementById('modalAsignarComite').close();
@@ -2261,6 +2368,7 @@
     document.getElementById('modalAsignarComite').addEventListener('close', () => {
       state.comiteElegible = [];
       state.comiteSeleccionados = new Set();
+      state.comiteLider = null;
       state.busquedaComite = '';
       state.paginaComite = 1;
       document.getElementById('buscarAuditorComite').value = '';
@@ -2289,6 +2397,13 @@
       if (!casilla || casilla.disabled) return;
       if (casilla.checked) state.comiteSeleccionados.add(casilla.dataset.comiteId);
       else state.comiteSeleccionados.delete(casilla.dataset.comiteId);
+      actualizarBotonAsignarComite();
+      pintarComiteElegible();
+    });
+    document.getElementById('listaElegibles').addEventListener('change', (evento) => {
+      const radio = evento.target.closest('input[type="radio"][data-lider-id]');
+      if (!radio || radio.disabled) return;
+      state.comiteLider = radio.dataset.liderId;
       actualizarBotonAsignarComite();
     });
     document.getElementById('listaElegibles').addEventListener('click', (evento) => {
@@ -2342,7 +2457,7 @@
       buscarApelacionPorSolicitud();
     }
   </script>
-  <script src="/static/nav.js?v=20261118sincert"></script>
+  <script src="/static/nav.js?v=20261203actas"></script>
 <script src="/static/session.js?v=20261118pub"></script>
 </body>
 </html>

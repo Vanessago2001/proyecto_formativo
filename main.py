@@ -30,6 +30,7 @@ from modules.permisos_auxiliar.permisos_auxiliar_bootstrap import preparar_permi
 from modules.comite.comite_router import router as comite_router
 from modules.comite.comite_bootstrap import preparar_modulo_comite
 from modules.apelaciones.apelaciones_router import router as apelaciones_router
+from modules.comite.decision_empresa import router as decision_empresa_router
 from modules.certificados.certificados_bootstrap import preparar_modulo_certificados
 from modules.certificados.certificados_router import router as certificados_router
 
@@ -223,6 +224,34 @@ async def ensure_apelaciones_schema(session) -> None:
         );
     """))
 
+    # Líder del comité de cada apelación (03/12/2026): lo elige el
+    # Coordinador entre los miembros; solo él decide y firma la decisión.
+    await session.execute(text("""
+        ALTER TABLE apelacion_comite
+            ADD COLUMN IF NOT EXISTS es_lider BOOLEAN NOT NULL DEFAULT FALSE;
+    """))
+    await session.execute(text("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_apelacion_comite_lider
+            ON apelacion_comite (id_apelacion) WHERE es_lider;
+    """))
+    # Acta firmada (PAdES) de la decisión de la apelación, aprobada o no.
+    await session.execute(text("""
+        CREATE TABLE IF NOT EXISTS apelacion_acta (
+            id_acta UUID PRIMARY KEY,
+            id_apelacion UUID NOT NULL REFERENCES apelacion(id) ON DELETE RESTRICT,
+            decision VARCHAR(20) NOT NULL,
+            huella_pdf VARCHAR(64) NOT NULL,
+            huella_firmante VARCHAR(128),
+            id_usuario_firmante UUID REFERENCES usuario(id_usuario) ON DELETE SET NULL,
+            datos JSONB NOT NULL DEFAULT CAST('{}' AS JSONB),
+            fecha_firma TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+    """))
+    await session.execute(text(
+        "CREATE INDEX IF NOT EXISTS idx_apelacion_acta_apelacion "
+        "ON apelacion_acta (id_apelacion, fecha_firma DESC);"
+    ))
+
 
 # Las sedes de las empresas viven en la tabla `sede_empresa`, que ya existe en
 # la base. Antes aqui se intentaba crear una tabla `sede` con id_empresa
@@ -380,6 +409,7 @@ app.include_router(pqrs_router)
 app.include_router(comite_router)
 app.include_router(certificados_router)
 app.include_router(apelaciones_router)
+app.include_router(decision_empresa_router)
 app.include_router(alejandra_router)
 app.include_router(mfa_router)
 app.include_router(system_router)

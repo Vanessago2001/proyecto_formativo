@@ -193,7 +193,8 @@ async def test_no_se_puede_asignar_el_rol_super_administrador():
 # 11. REGISTRAR EMPRESA SIN 500
 # ============================================================
 
-EMPRESA = {"nombre": "Cafe del Eje", "nit": "900123456-7", "ciudad": "Manizales",
+# El NIT se registra solo con números (EmpresaCreate.validar_nit, igual que el formulario).
+EMPRESA = {"nombre": "Cafe del Eje", "nit": "9001234567", "ciudad": "Manizales",
            "direccion": "Calle 1", "correo": "cafe@eje.co"}
 
 

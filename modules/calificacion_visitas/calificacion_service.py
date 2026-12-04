@@ -73,6 +73,14 @@ ROLES_LECTURA_COMITE = {"comite", "admin"}  # Comité y Coordinador
 MENSAJE_NO_ASIGNADO = "Solo un auditor asignado a esta visita puede evaluarla."
 
 
+# 03/12/2026: el auditor no guarda la evaluación como borrador. Se guarda
+# una sola vez, de forma definitiva, y al guardarla se finaliza la auditoría
+# (finalizacion_service.guardar_definitiva). Después no se puede editar.
+MENSAJE_DEFINITIVA = (
+    "Tu evaluación de esta visita ya quedó guardada de forma definitiva y no se puede editar."
+)
+
+
 def _rol(usuario: dict | None) -> str:
     return _normalize_role_name((usuario or {}).get("role_name"))
 
@@ -245,12 +253,12 @@ class CalificacionVisitaService:
         archivo_nombre: str | None = None,
         archivo_contenido: bytes | None = None,
     ) -> dict:
-        """Registra o edita la calificación junto con la matriz de evaluación (Excel).
+        """Registra la calificación (definitiva) junto con la matriz de evaluación (Excel).
 
-        La matriz es obligatoria: si el auditor todavía no la subió para esta
-        visita (ni al finalizarla ni al calificar), sin archivo responde 422.
-        Si ya la subió, adjuntar otra la reemplaza y no adjuntar ninguna la
-        conserva. Todo en una transacción: si algo falla no queda nada a medias.
+        Se usa cuando otro auditor ya finalizó la visita; si no, se finaliza
+        (finalizacion_service.guardar_definitiva). Si ya calificó, 409: no se
+        edita. La matriz es obligatoria (422 sin archivo). Todo en una
+        transacción: si algo falla no queda nada a medias.
         """
         valores = self._validar_para(usuario, datos)
         excel = (
@@ -297,7 +305,7 @@ class CalificacionVisitaService:
         fila.pop("id_solicitud_visita", None)
         fila["excel"] = _resumen_excel(metadatos)
         return {
-            "mensaje": "Calificación registrada." if creada else "Calificación actualizada.",
+            "mensaje": "Evaluación guardada de forma definitiva." if creada else MENSAJE_DEFINITIVA,
             "calificacion": fila,
         }
 
@@ -313,9 +321,13 @@ class CalificacionVisitaService:
         valores: dict,
         usuario: dict,
         exigir_inicio: bool = False,
+        conservar_existente: bool = False,
     ) -> dict:
-        """Inserta o actualiza la calificación SIN confirmar (quien llama hace commit).
+        """Inserta la calificación SIN confirmar (quien llama hace commit).
 
+        Es definitiva: si el auditor ya calificó esta visita responde 409 (no
+        se edita). Con `conservar_existente` (finalizar una visita que se
+        calificó antes de este cambio) devuelve la que ya existe, intacta.
         `valores` ya pasó por `validar_calificacion`. `exigir_inicio`: la
         visita debe haber empezado aunque ya figure como terminada (al
         finalizarla en la misma transacción su estado ya cambió).
@@ -387,15 +399,11 @@ class CalificacionVisitaService:
                     :id_programacion, :id_solicitud, :id_auditor, :calificacion,
                     :comentario_visita, :situaciones_encontradas, :oportunidades_mejora
                 )
-                ON CONFLICT (id_programacion, id_auditor) DO UPDATE SET
-                    calificacion = EXCLUDED.calificacion,
-                    comentario_visita = EXCLUDED.comentario_visita,
-                    situaciones_encontradas = EXCLUDED.situaciones_encontradas,
-                    oportunidades_mejora = EXCLUDED.oportunidades_mejora,
-                    fecha_actualizacion = CURRENT_TIMESTAMP
+                -- Definitiva: la que ya existe no se reemplaza (no hay borrador).
+                ON CONFLICT (id_programacion, id_auditor) DO NOTHING
                 RETURNING id_calificacion, id_programacion, id_solicitud, calificacion,
                           comentario_visita, situaciones_encontradas, oportunidades_mejora,
-                          fecha_registro, fecha_actualizacion, (xmax = 0) AS creada;
+                          fecha_registro, fecha_actualizacion, TRUE AS creada;
             """), {
                 "id_programacion": str(id_programacion),
                 "id_solicitud": str(visita["id_solicitud"]),
@@ -403,6 +411,17 @@ class CalificacionVisitaService:
                 **valores,
             })
         fila = dict(guardado.mappings().first() or {})
+        if not fila:
+            if not conservar_existente:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=MENSAJE_DEFINITIVA)
+            existente = await self.db.execute(text("""
+                SELECT id_calificacion, id_programacion, id_solicitud, calificacion,
+                       comentario_visita, situaciones_encontradas, oportunidades_mejora,
+                       fecha_registro, fecha_actualizacion, FALSE AS creada
+                FROM calificacion_visita
+                WHERE id_programacion = :id_programacion AND id_auditor = :id_auditor;
+            """), {"id_programacion": str(id_programacion), "id_auditor": id_auditor})
+            fila = dict(existente.mappings().first() or {})
         fila["id_solicitud_visita"] = visita["id_solicitud"]
         return fila
 

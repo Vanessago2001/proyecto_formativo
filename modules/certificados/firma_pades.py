@@ -108,8 +108,17 @@ def _raices_confiables():
         raise FirmaPadesError("La configuración de raíces confiables no es válida.") from exc
     if not isinstance(rutas, list) or not rutas or not all(isinstance(ruta, str) for ruta in rutas):
         raise FirmaPadesError("Configure las raíces CA de confianza antes de firmar.")
+    # El .env se comparte entre computadores (OneDrive): puede traer la CA de
+    # prueba de otro equipo. Se usan las que existen aquí; antes una sola
+    # ruta ajena hacía fallar toda la firma.
+    locales = [ruta for ruta in rutas if Path(ruta).expanduser().is_file()]
+    if not locales:
+        raise FirmaPadesError(
+            "No se encontró en este computador ninguna raíz CA configurada. Para pruebas, ejecute: "
+            "python -m modules.scripts.configurar_firma_prueba --todos-comite y reinicie el programa."
+        )
     try:
-        raices = list(load_certs_from_pemder(rutas))
+        raices = list(load_certs_from_pemder(locales))
     except Exception as exc:
         raise FirmaPadesError("No se pudieron cargar las raíces CA configuradas.") from exc
     if not raices:

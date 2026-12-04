@@ -1209,10 +1209,11 @@
             <form class="modal-body" id="finalizarForm" novalidate>
                 <p class="cal-contexto" id="finalizarContexto"></p>
                 <p class="help-text" style="margin-top:0;">Para finalizar la auditoría y pasarla al Comité, registra la evaluación de la visita y adjunta la matriz de evaluación (Excel) en la que hiciste la calificación.</p>
+                <p class="help-text" style="margin-top:0;"><strong>La evaluación se guarda de forma definitiva:</strong> no es un borrador y después no podrás editarla. Al guardarla la auditoría queda finalizada y el Coordinador la verá.</p>
 
                 <section class="fin-seccion" aria-labelledby="finEvalTitulo">
                     <h4 id="finEvalTitulo">Evaluación de la visita <span class="fin-obligatorio">Obligatoria</span></h4>
-                    <p class="fin-precargada" id="finPrecargada" hidden>Se cargó tu calificación anterior: puedes editarla.</p>
+                    <p class="fin-precargada" id="finPrecargada" hidden>Ya habías guardado tu evaluación: se conserva tal cual (no se puede editar).</p>
                     <div class="cal-campo">
                         <label for="finCalNumero">Calificación de la visita (1 a 100 %)</label>
                         <div class="cal-rango">
@@ -1278,6 +1279,7 @@
                     <p class="cal-ayuda" id="calNumeroAyuda">Número entero de 1 a 100.</p>
                 </div>
                 <p class="cal-ayuda" style="margin-top:14px;">Escribe al menos uno de los tres comentarios (mínimo 10 caracteres el que llenes). El Comité los verá antes de aprobar o rechazar el certificado.</p>
+                <p class="help-text"><strong>Se guarda de forma definitiva:</strong> no es un borrador y después no podrás editarla.</p>
                 <div class="cal-campo">
                     <label for="calComentario">Comentarios sobre la visita <span class="cal-ayuda cal-contador" id="calComentarioCont">0/2000</span></label>
                     <textarea id="calComentario" class="campo" maxlength="2000" rows="3" placeholder="¿Cómo se desarrolló la visita?"></textarea>
@@ -1305,7 +1307,7 @@
             </div>
             <div class="modal-actions" style="justify-content:flex-end;">
                 <button type="button" class="btn btn-secundario" onclick="cerrarModalCalificar()">Cancelar</button>
-                <button type="button" class="btn btn-primario" id="calificarGuardar" onclick="guardarCalificacion()">Guardar calificación</button>
+                <button type="button" class="btn btn-primario" id="calificarGuardar" onclick="guardarCalificacion()">Guardar definitivamente</button>
             </div>
         </div>
     </div>
@@ -2066,13 +2068,18 @@
             const r = todosLosDatos[idx];
             if (!r) return;
             indiceFinalizacion = idx;
-            // Evaluación: si ya calificó antes, se precarga y se puede editar.
+            // Evaluación: si ya la guardó antes, se muestra y NO se puede editar.
             const actual = misCalificaciones[String(r.id_programacion)] || null;
             const valor = actual ? actual.calificacion : 80;
             document.getElementById('finCalNumero').value = valor;
             document.getElementById('finCalRango').value = valor;
             FIN_CAMPOS.forEach(([id, clave]) => { document.getElementById(id).value = actual && actual[clave] ? actual[clave] : ''; });
+            ['finCalNumero', 'finCalRango'].concat(FIN_CAMPOS.map(([id]) => id)).forEach((id) => {
+                document.getElementById(id).disabled = Boolean(actual);
+            });
             document.getElementById('finPrecargada').hidden = !actual;
+            // Si ya adjuntó la matriz con esa evaluación, no hace falta otra.
+            document.getElementById('finExcel').required = !(actual && actual.excel);
             actualizarContadores();
             document.getElementById('finExcel').value = '';
             document.getElementById('finExcelNombre').textContent = '';
@@ -2140,15 +2147,17 @@
                 return;
             }
             const archivo = (document.getElementById('finExcel').files || [])[0] || null;
-            const errorExcel = await validarExcelLocal(archivo);
+            // Si ya adjuntó la matriz con su evaluación anterior, no es obligatoria otra.
+            const errorExcel = (archivo || document.getElementById('finExcel').required) ? await validarExcelLocal(archivo) : '';
             if (errorExcel) {
                 avisoEnModal('finalizarAviso', errorExcel, 'error', ['finExcel']);
                 return;
             }
+            if (!window.confirm('La evaluación se guardará de forma DEFINITIVA y la auditoría quedará finalizada (pasa al Comité y la verá el Coordinador).\n\nDespués no podrás editarla. ¿Deseas continuar?')) return;
             const formulario = new FormData();
             Object.entries(evaluacion.cuerpo).forEach(([clave, valor]) => formulario.append(clave, valor === null ? '' : String(valor)));
             formulario.append('observaciones', document.getElementById('finalizarObservaciones').value || '');
-            formulario.append('archivo', archivo, archivo.name);
+            if (archivo) formulario.append('archivo', archivo, archivo.name);
             const boton = document.getElementById('finalizarEnviar');
             boton.disabled = true;
             boton.textContent = 'Finalizando...';
@@ -2315,26 +2324,33 @@
             } catch { misCalificaciones = {}; }
         }
 
+        // 03/12/2026: la evaluación no es un borrador. Se guarda una sola vez,
+        // de forma definitiva, y al guardarla se finaliza la auditoría (pasa
+        // al Comité y el Coordinador la ve). Después no se puede editar.
         function estadoCalificacion(r) {
             const estado = String(r.estado || '').trim().toLowerCase();
             if (estado.startsWith('cancelad')) return { visible: false };
             // Califica cualquier auditor asignado a la visita.
             if (!esLiderProgramacion(r) && !visitasQueLidero.has(String(r.id_programacion))) return { visible: false };
             const actual = misCalificaciones[String(r.id_programacion)] || null;
-            if (actual && actual.bloqueada) {
-                return { visible: true, habilitado: false, actual, texto: 'Calificación cerrada',
-                         nota: actual.calificacion + ' % · el Comité ya decidió' };
-            }
             const terminada = /finalizad|ejecutad/.test(estado);
+            if (actual && (terminada || actual.bloqueada)) {
+                return { visible: true, habilitado: false, actual, texto: 'Evaluación guardada',
+                         nota: actual.calificacion + ' % · definitiva, no se puede editar' };
+            }
             const inicio = r.fecha_inicio ? new Date(r.fecha_inicio) : null;
             if (!terminada && (!inicio || Number.isNaN(inicio.getTime()) || inicio > new Date())) {
                 return { visible: true, habilitado: false, actual, texto: 'Calificar visita',
                          nota: 'Disponible desde el inicio: ' + formatDateTime(r.fecha_inicio) };
             }
-            return actual
-                ? { visible: true, habilitado: true, actual, texto: 'Editar calificación',
-                    nota: 'Tu calificación: ' + actual.calificacion + ' %' + (actual.excel ? '' : ' · falta la matriz') }
-                : { visible: true, habilitado: true, actual, texto: 'Calificar visita', nota: '' };
+            if (!terminada) {
+                // Evaluar = finalizar la auditoría (evaluación + Excel en una sola ventana).
+                return { visible: true, habilitado: true, actual, finalizar: true,
+                         texto: actual ? 'Finalizar auditoría' : 'Evaluar y finalizar',
+                         nota: actual ? 'Tu evaluación (' + actual.calificacion + ' %) ya está guardada; falta finalizar' : '' };
+            }
+            // Otro auditor ya la finalizó: este registra la suya, también definitiva.
+            return { visible: true, habilitado: true, actual, texto: 'Guardar mi evaluación', nota: '' };
         }
 
         function botonCalificar(r, idx) {
@@ -2344,7 +2360,7 @@
             const etiqueta = e.texto + ' de ' + (r.numero_radicado || 'la visita');
             return '<div class="calificar-visita">' +
                 '<button type="button" class="btn btn-primario btn-sm" ' +
-                (e.habilitado ? 'onclick="abrirModalCalificar(' + idx + ')"' : 'disabled title="' + escapeHtml(e.nota) + '"') +
+                (e.habilitado ? 'onclick="' + (e.finalizar ? 'abrirModalFinalizar' : 'abrirModalCalificar') + '(' + idx + ')"' : 'disabled title="' + escapeHtml(e.nota) + '"') +
                 ' aria-label="' + escapeHtml(etiqueta) + '">' + escapeHtml(e.texto) + '</button>' +
                 (e.nota ? '<span class="cell-meta">' + escapeHtml(e.nota) + '</span>' : '') +
                 '</div>';
@@ -2376,7 +2392,8 @@
             indiceCalificacion = idx;
             const actual = misCalificaciones[String(r.id_programacion)] || null;
             const valor = actual ? actual.calificacion : 80;
-            document.getElementById('calificarTitulo').textContent = actual ? 'Editar calificación de la visita' : 'Calificar visita';
+            if (actual) { mostrarMensaje('Tu evaluación de esta visita ya está guardada de forma definitiva y no se puede editar.', 'error'); return; }
+            document.getElementById('calificarTitulo').textContent = 'Guardar mi evaluación de la visita';
             document.getElementById('calificarContexto').textContent =
                 [r.numero_radicado, r.empresa_nombre, formatDateTime(r.fecha_inicio), r.estado].filter(Boolean).join(' · ');
             document.getElementById('calNumero').value = valor;
@@ -2450,6 +2467,7 @@
                     return;
                 }
             }
+            if (!window.confirm('Tu evaluación se guardará de forma DEFINITIVA. Después no podrás editarla. ¿Deseas continuar?')) return;
             const formulario = new FormData();
             Object.entries(v.cuerpo).forEach(([clave, valor]) => formulario.append(clave, valor === null ? '' : String(valor)));
             if (archivo) formulario.append('archivo', archivo, archivo.name);
@@ -2469,10 +2487,10 @@
                     avisoEnModal('calificarError', detalle, 'error', campo);
                     return;
                 }
-                if (data.calificacion) misCalificaciones[String(r.id_programacion)] = { ...data.calificacion, bloqueada: false };
+                if (data.calificacion) misCalificaciones[String(r.id_programacion)] = { excel: data.excel || null, ...data.calificacion, bloqueada: false };
                 cerrarModalCalificar();
-                renderizarPagina();
-                mostrarMensaje(data.mensaje || 'Calificación guardada.', 'ok');
+                mostrarMensaje(data.mensaje || 'Evaluación guardada de forma definitiva.', 'ok');
+                await cargarDatos();
             } catch (e) {
                 avisoEnModal('calificarError', 'No se pudo guardar la calificación: ' + e.message);
             } finally {
@@ -2621,6 +2639,6 @@
         })();
     </script>
      <script src="/static/session.js?v=20261118pub"></script>
-<script src="/static/nav.js?v=20261118sincert"></script>
+<script src="/static/nav.js?v=20261203actas"></script>
 </body>
 </html>

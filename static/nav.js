@@ -554,7 +554,9 @@
         // Coordinador y el Auxiliar entran con "Todos los estados").
         { texto: "Expedientes", href: "/comite#expedientes", proxy: 'aside.comite-sidebar button[data-view="expedientes"]', permisos: ["COM-001", "COM-019"] },
         // Solo el líder asignado: la pantalla muestra el botón si lo es.
-        { texto: "Pendientes de firma", href: "/comite#firmas", proxy: 'aside.comite-sidebar button[data-view="firmas"]', solo: ["comite"] }
+        { texto: "Pendientes de firma", href: "/comite#firmas", proxy: 'aside.comite-sidebar button[data-view="firmas"]', solo: ["comite"] },
+        // 03/12/2026: las actas del comité las ven el Coordinador y los miembros.
+        { texto: "Actas del comité", href: "/comite#actas", proxy: 'aside.comite-sidebar button[data-view="actas"]', permisos: ["COM-026"] }
       ]
     };
   };

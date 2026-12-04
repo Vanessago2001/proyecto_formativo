@@ -38,6 +38,29 @@ async def ensure_comite_schema(session) -> None:
             UNIQUE (id_solicitud, version)
         );
     """))
+    # Bases con la tabla de una versión anterior del módulo: no tenían
+    # `datos` y exigían columnas que el código actual ya no llena
+    # (contenido, archivo, hash_pdf, id_usuario_generacion). Sin esto
+    # generar el acta fallaba con un error interno.
+    await session.execute(text("""
+        ALTER TABLE comite_acta
+        ADD COLUMN IF NOT EXISTS datos JSONB NOT NULL DEFAULT CAST('{}' AS JSONB);
+    """))
+    await session.execute(text("""
+        DO $$
+        DECLARE columna TEXT;
+        BEGIN
+            FOREACH columna IN ARRAY ARRAY['contenido', 'archivo', 'hash_pdf', 'id_usuario_generacion'] LOOP
+                IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema() AND table_name = 'comite_acta'
+                      AND column_name = columna AND is_nullable = 'NO'
+                ) THEN
+                    EXECUTE format('ALTER TABLE comite_acta ALTER COLUMN %I DROP NOT NULL', columna);
+                END IF;
+            END LOOP;
+        END $$;
+    """))
     await session.execute(text("""
         ALTER TABLE comite_acta
         ADD COLUMN IF NOT EXISTS huella_pdf VARCHAR(64);
@@ -68,6 +91,28 @@ async def ensure_comite_schema(session) -> None:
     await session.execute(text("""
         CREATE INDEX IF NOT EXISTS idx_comite_acta_solicitud_version
             ON comite_acta (id_solicitud, version DESC);
+    """))
+    # Comité de cada expediente (03/12/2026): el Coordinador elige sus
+    # miembros; el líder se guarda en asignacion_lider_comite.id_solicitud.
+    await session.execute(text("""
+        CREATE TABLE IF NOT EXISTS comite_expediente_miembro (
+            id_miembro UUID PRIMARY KEY,
+            id_solicitud UUID NOT NULL REFERENCES solicitud(id_solicitud) ON DELETE CASCADE,
+            id_usuario UUID NOT NULL REFERENCES usuario(id_usuario),
+            asignado_por UUID REFERENCES usuario(id_usuario) ON DELETE SET NULL,
+            fecha_inicio TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            fecha_fin TIMESTAMP WITH TIME ZONE
+        );
+    """))
+    await session.execute(text("""
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_comite_expediente_miembro_vigente
+            ON comite_expediente_miembro (id_solicitud, id_usuario)
+            WHERE fecha_fin IS NULL;
+    """))
+    await session.execute(text("""
+        CREATE INDEX IF NOT EXISTS idx_comite_expediente_miembro_usuario
+            ON comite_expediente_miembro (id_usuario)
+            WHERE fecha_fin IS NULL;
     """))
 
 

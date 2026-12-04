@@ -44,8 +44,12 @@ def _resultado(filas=None):
 class BaseComite:
     """Base falsa para el registro de acciones del Comité."""
 
-    def __init__(self, *, impedimento=None, tabla=True, visitas=None, estado="En revision"):
+    def __init__(self, *, impedimento=None, tabla=True, visitas=None, estado="En revision",
+                 miembro=True, lider=None):
         self.impedimento = impedimento
+        # Comité del expediente: por defecto MIEMBRO es miembro y su líder.
+        self.miembro = miembro
+        self.lider = lider if lider is not None else MIEMBRO["id_usuario"]
         self.tabla = tabla
         self.visitas = visitas if visitas is not None else []
         self.estado = estado
@@ -60,6 +64,14 @@ class BaseComite:
         self.params.append(params)
         if "AS impedimento" in sql:
             return _resultado([{"impedimento": self.impedimento}])
+        if "AS visible" in sql:
+            return _resultado([{"visible": self.miembro}])
+        if "AS miembro" in sql:
+            return _resultado([{"miembro": self.miembro}])
+        if "FROM asignacion_lider_comite a" in sql:
+            return _resultado([{"id_asignacion": uuid4(), "id_usuario": self.lider, "nombre": "Líder",
+                                "correo": "l@x.co", "fecha_inicio": None, "por_expediente": True}]
+                              if self.lider else [])
         if "to_regclass" in sql:
             return _resultado([{"existe": self.tabla}])
         if "AS evaluaciones" in sql:
@@ -120,11 +132,14 @@ async def test_miembro_nuevo_puede_evaluar_la_primera_vez():
 
 
 @pytest.mark.asyncio
-async def test_el_coordinador_no_esta_sujeto_a_la_regla():
+async def test_el_coordinador_no_esta_sujeto_a_la_regla_pero_no_decide():
+    """El Coordinador solo consulta y arma el comité: no aprueba ni rechaza (03/12/2026)."""
     db = BaseComite(impedimento="solicitud", visitas=[_visita(10, 90)])
-    await ComiteService(db).registrar_accion("aprobar", _payload(), COORDINADOR)
+    with pytest.raises(HTTPException) as error:
+        await ComiteService(db).registrar_accion("aprobar", _payload(), COORDINADOR)
+    assert error.value.status_code == 403
     assert not db.hubo("AS impedimento")
-    assert db.hubo("INSERT INTO comite_accion")
+    assert not db.hubo("UPDATE solicitud") and not db.hubo("INSERT INTO comite_accion")
 
 
 def test_impedimento_solo_por_decision_previa_o_decision_de_la_apelacion():
@@ -156,7 +171,7 @@ def test_la_apelacion_propia_no_oculta_su_apelacion_al_que_la_decidio():
 async def test_decision_bloqueada_sin_la_evaluacion_de_la_visita(accion):
     db = BaseComite(visitas=[_visita(10, 90), _visita(12)])
     with pytest.raises(HTTPException) as error:
-        await ComiteService(db).registrar_accion(accion, _payload(), COORDINADOR)
+        await ComiteService(db).registrar_accion(accion, _payload(), MIEMBRO)
     assert error.value.status_code == 409
     assert "falta la evaluación de la visita 2" in error.value.detail
     assert "líder" not in error.value.detail
@@ -181,8 +196,9 @@ async def test_sin_la_tabla_de_calificaciones_no_se_bloquea_la_decision():
 # ---------------------------------------------------------------- rutas del Comité
 
 class SesionRutas:
-    def __init__(self, impedimento=None, filas=None, lider=None):
+    def __init__(self, impedimento=None, filas=None, lider=None, miembro=True):
         self.impedimento = impedimento
+        self.miembro = miembro
         self.filas = filas or []
         self.lider = lider
         self.sql: list[str] = []
@@ -194,6 +210,8 @@ class SesionRutas:
         self.params.append(params)
         if "AS impedimento" in sql and "FROM solicitud s" not in sql:
             return _resultado([{"impedimento": self.impedimento}])
+        if "AS visible" in sql:
+            return _resultado([{"visible": self.miembro}])
         if "FROM solicitud s" in sql and "WITH decision" in sql:
             return _resultado(self.filas)
         if "FROM norma" in sql:
@@ -329,7 +347,9 @@ def test_vista_unificada_marca_impedimento_decision_y_firma():
     # que sea el líder del expediente.
     assert any(p and p.get("imp_usuario") == MIEMBRO["id_usuario"] for p in sesion.params)
     consulta = next(s for s in sesion.sql if "WITH decision" in s)
-    assert "IS NULL OR" in consulta and "asignacion_lider_comite la" in consulta
+    assert "IS NULL AND" in consulta and "asignacion_lider_comite la" in consulta
+    # Y solo los expedientes de cuyo comité hace parte (comité por expediente).
+    assert "comite_expediente_miembro cem" in consulta
 
 
 def test_impedido_no_ve_decisiones_ni_en_la_exportacion_ni_en_la_busqueda():

@@ -1,3 +1,7 @@
+import asyncio
+import hashlib
+import hmac
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -200,15 +204,59 @@ class ApelacionesService:
     async def miembros_del_comite(self, id_apelacion: UUID) -> list[dict]:
         resultado = await self.db.execute(
             text("""
-                SELECT ac.id_usuario, u.nombre, u.correo, ac.asignado_en
+                SELECT ac.id_usuario, u.nombre, u.correo, ac.asignado_en, ac.es_lider
                 FROM apelacion_comite ac
                 LEFT JOIN usuario u ON u.id_usuario = ac.id_usuario
                 WHERE ac.id_apelacion = :id_apelacion
-                ORDER BY ac.asignado_en;
+                ORDER BY ac.es_lider DESC, ac.asignado_en;
             """),
             {"id_apelacion": str(id_apelacion)},
         )
         return [dict(fila) for fila in resultado.mappings().all()]
+
+    async def lider_de_apelacion(self, id_apelacion: UUID) -> dict | None:
+        """Líder del comité de la apelación (lo elige el Coordinador), o None."""
+        resultado = await self.db.execute(
+            text("""
+                SELECT ac.id_usuario, u.nombre, u.correo, u.estado
+                FROM apelacion_comite ac
+                JOIN usuario u ON u.id_usuario = ac.id_usuario
+                WHERE ac.id_apelacion = :id_apelacion AND ac.es_lider
+                LIMIT 1;
+            """),
+            {"id_apelacion": str(id_apelacion)},
+        )
+        fila = resultado.mappings().first()
+        return dict(fila) if fila else None
+
+    async def exigir_lider(self, id_apelacion: UUID, usuario: dict) -> dict:
+        """
+        Solo el líder del comité de la apelación decide si se aprueba o no y
+        firma. El Coordinador solo arma el comité (03/12/2026).
+        """
+        if self._rol(usuario) != "comite":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "El Coordinador solo consulta la apelación y arma su comité: "
+                    "la decisión y la firma son del líder del comité."
+                ),
+            )
+        lider = await self.lider_de_apelacion(id_apelacion)
+        if not lider:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="El Coordinador aún no asigna el líder del comité de esta apelación.",
+            )
+        if str(lider["id_usuario"]) != str(usuario.get("id_usuario")):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Solo el líder del comité de esta apelación ({lider.get('nombre') or 'líder asignado'}) "
+                    "puede decidirla y firmarla."
+                ),
+            )
+        return lider
 
     async def evaluacion_previa(self, id_solicitud: UUID) -> list[dict]:
         """Lo que el Comité hizo con la solicitud original, en orden."""
@@ -243,7 +291,9 @@ class ApelacionesService:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="La apelación no existe.")
 
         evaluadores = await self.miembros_que_evaluaron(id_solicitud)
-        asignados = {str(m["id_usuario"]) for m in await self.miembros_del_comite(id_apelacion)}
+        actuales = await self.miembros_del_comite(id_apelacion)
+        asignados = {str(m["id_usuario"]) for m in actuales}
+        lideres = {str(m["id_usuario"]) for m in actuales if m.get("es_lider")}
 
         # Los auditores nuevos deben tener postulación aprobada. Los miembros
         # ya asignados también se conservan aunque su rol haya cambiado a Comité.
@@ -260,6 +310,7 @@ class ApelacionesService:
                           WHERE ac.id_apelacion = :id_apelacion
                             AND ac.id_usuario = u.id_usuario
                       )
+                      OR LOWER(TRANSLATE(r.nombre, 'ÁÉÍÓÚáéíóú', 'AEIOUaeiou')) LIKE 'comite%'
                       OR (
                           LOWER(r.nombre) LIKE 'auditor%'
                           AND u.estado_auditor = 'Activo'
@@ -280,7 +331,7 @@ class ApelacionesService:
             identificador = str(fila["id_usuario"])
             if identificador in evaluadores:
                 continue
-            es_comite = (fila["rol"] or "").lower().startswith("comit")
+            es_comite = (fila["rol"] or "").lower().replace("é", "e").startswith("comit")
             miembros.append({
                 "id_usuario": identificador,
                 "nombre": fila["nombre"],
@@ -289,6 +340,7 @@ class ApelacionesService:
                 "necesita_cambio_de_rol": not es_comite,
                 "ya_evaluo": identificador in evaluadores,
                 "asignado": identificador in asignados,
+                "es_lider": identificador in lideres,
             })
         return miembros
 
@@ -309,6 +361,7 @@ class ApelacionesService:
             "evaluacion_previa": await self.evaluacion_previa(id_solicitud),
             "evidencias": await self.get_evidencias_previas(id_apelacion, usuario),
             "comite_asignado": await self.miembros_del_comite(id_apelacion),
+            "acta": await self.acta_de_apelacion(id_apelacion),
         }
 
     async def create_apelacion(self, data: dict, usuario: dict) -> dict:
@@ -600,9 +653,20 @@ class ApelacionesService:
                 return None
         return appeal
 
-    async def assign_committee(self, id_apelacion: UUID, miembros_comite: list[UUID], id_auditor_evaluador: UUID | None = None) -> dict:
+    async def assign_committee(
+        self,
+        id_apelacion: UUID,
+        miembros_comite: list[UUID],
+        id_auditor_evaluador: UUID | None = None,
+        id_lider: UUID | None = None,
+    ) -> dict:
         if not miembros_comite:
             raise ValueError("Debe indicar al menos un miembro del comité.")
+        miembros_comite = list(dict.fromkeys(miembros_comite))
+        if id_lider is None:
+            raise ValueError("Elija el líder del comité de la apelación entre los miembros.")
+        if id_lider not in miembros_comite:
+            raise ValueError("El líder debe ser uno de los miembros del comité de la apelación.")
         if id_auditor_evaluador is not None and any(miembro == id_auditor_evaluador for miembro in miembros_comite):
             raise ValueError("No se puede asignar un auditor que evaluó la solicitud original al comité de apelación.")
 
@@ -615,6 +679,16 @@ class ApelacionesService:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="La apelación no existe.",
+            )
+        # Ya decidida, el comité queda fijo: su líder es quien decidió y firmó.
+        estado_actual = (await self.db.execute(
+            text("SELECT estado FROM apelacion WHERE id = :id_apelacion FOR UPDATE;"),
+            {"id_apelacion": id_apelacion},
+        )).scalar()
+        if estado_actual is not None and str(estado_actual).upper() not in APELACION_EDITABLE:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="La apelación ya fue decidida: su comité y su líder no se pueden cambiar.",
             )
 
         # Sin esto, un identificador inexistente rompía con un error de llave
@@ -684,10 +758,10 @@ class ApelacionesService:
         for miembro in miembros_comite:
             await self.db.execute(
                 text("""
-                    INSERT INTO apelacion_comite (id_apelacion, id_usuario, asignado_en)
-                    VALUES (:id_apelacion, :id_usuario, CURRENT_TIMESTAMP)
+                    INSERT INTO apelacion_comite (id_apelacion, id_usuario, asignado_en, es_lider)
+                    VALUES (:id_apelacion, :id_usuario, CURRENT_TIMESTAMP, :es_lider)
                 """),
-                {"id_apelacion": id_apelacion, "id_usuario": miembro},
+                {"id_apelacion": id_apelacion, "id_usuario": miembro, "es_lider": miembro == id_lider},
             )
 
         await self.db.execute(
@@ -707,6 +781,8 @@ class ApelacionesService:
         return {
             "id_apelacion": id_apelacion,
             "miembros_comite": miembros_comite,
+            "id_lider": id_lider,
+            "lider": nombres.get(str(id_lider)),
             "cambios_de_rol": cambios_de_rol,
         }
 
@@ -936,9 +1012,36 @@ class ApelacionesService:
             )
         return atendidos
 
-    async def registrar_decision_final(self, id_apelacion: UUID, decision: str, observaciones: str | None, usuario: dict) -> dict:
+    async def registrar_decision_final(
+        self,
+        id_apelacion: UUID,
+        decision: str,
+        observaciones: str | None,
+        usuario: dict,
+        password_firma: str | None = None,
+    ) -> dict:
+        """
+        El líder del comité de la apelación la decide y la firma en el mismo
+        paso: se genera el acta de la decisión (aprobada o no aprobada) y se
+        firma con su certificado digital (PAdES). Si la firma falla, la
+        decisión no se guarda.
+        """
         if not await self.get_apelacion_by_id(id_apelacion, usuario):
             return None
+        lider = await self.exigir_lider(id_apelacion, usuario)
+        firma_requerida = decision in {"APROBADA", "RECHAZADA"}
+        firmado = None
+        if firma_requerida:
+            if not password_firma:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Escriba su contraseña de firma: la decisión de la apelación se firma al registrarla.",
+                )
+            from modules.certificados.firma_service import FirmaService
+
+            await FirmaService(self.db).verificar(usuario, password_firma)
+            firmado = await self._acta_firmada(id_apelacion, decision, observaciones, lider)
+
         query = text("""
             UPDATE apelacion
             SET estado = CAST(:decision AS VARCHAR),
@@ -956,17 +1059,153 @@ class ApelacionesService:
             "observaciones": observaciones,
             "id_usuario": usuario.get("id_usuario"),
         })
-        await self.db.commit()
         row = result.mappings().first()
         if not row:
+            await self.db.rollback()
             return None
         respuesta = dict(row)
+        if firmado:
+            respuesta["acta"] = await self._guardar_acta(id_apelacion, decision, firmado, usuario)
+        await self.db.commit()
         if respuesta.get("estado") == "APROBADA":
             respuesta["certificacion"] = await self.aplicar_apelacion_favorable(id_apelacion, usuario)
         return respuesta
 
+    # ------------------------------------------------------------ acta de la apelación
+
+    @staticmethod
+    def _clave_acta(id_acta) -> str:
+        return f"storage/actas_apelacion/{id_acta}.pdf"
+
+    @staticmethod
+    def _ruta_acta(id_acta) -> Path:
+        return RAIZ_PROYECTO / "storage" / "actas_apelacion" / f"{id_acta}.pdf"
+
+    async def _acta_firmada(self, id_apelacion: UUID, decision: str, observaciones: str | None, lider: dict) -> dict:
+        """PDF del acta de la decisión, ya firmado por el líder (sin guardar)."""
+        from core.pdf_institucional import construir_pdf_institucional, texto_institucional
+        from modules.certificados.firma_pades import FirmaPadesError, firmar_pdf_pades
+
+        resultado = await self.db.execute(text("""
+            SELECT a.radicado, a.motivo, s.numero_radicado, s.id_solicitud,
+                   e.nombre AS empresa, e.nit, n.codigo AS norma
+            FROM apelacion a
+            JOIN solicitud s ON s.id_solicitud = a.id_solicitud
+            LEFT JOIN empresa e ON e.id_empresa = s.id_empresa
+            LEFT JOIN norma n ON n.id_norma = s.id_norma
+            WHERE a.id = :id_apelacion;
+        """), {"id_apelacion": str(id_apelacion)})
+        fila = dict(resultado.mappings().first() or {})
+        miembros = await self.miembros_del_comite(id_apelacion)
+        texto_decision = "Aprobada: se otorga la certificación" if decision == "APROBADA" else "No aprobada: se mantiene el rechazo"
+        datos = {
+            "radicado": fila.get("radicado"),
+            "solicitud": fila.get("numero_radicado") or str(fila.get("id_solicitud") or ""),
+            "empresa": fila.get("empresa"),
+            "nit": fila.get("nit"),
+            "norma": fila.get("norma"),
+            "decision": decision,
+            "lider": lider.get("nombre") or lider.get("correo"),
+            "comite": [m.get("nombre") or m.get("correo") for m in miembros],
+            "fecha": datetime.now().astimezone().strftime("%d/%m/%Y %H:%M %Z"),
+        }
+        pdf = await asyncio.to_thread(
+            construir_pdf_institucional,
+            titulo="Acta de decisión de apelación",
+            subtitulo=f"Apelación {datos['radicado'] or ''}".strip(),
+            chip=("Decisión del comité", texto_decision),
+            secciones=[("DATOS DE LA APELACIÓN", [
+                ("Apelación", datos["radicado"]),
+                ("Solicitud", datos["solicitud"]),
+                ("Empresa", datos["empresa"]),
+                ("NIT", datos["nit"]),
+                ("Norma", datos["norma"]),
+                ("Líder del comité", datos["lider"]),
+                ("Comité", ", ".join(filter(None, datos["comite"]))),
+                ("Fecha", datos["fecha"]),
+            ])],
+            elementos_extra=[
+                ("MOTIVO DE LA APELACIÓN", texto_institucional(fila.get("motivo") or "Sin motivo registrado.")),
+                ("FUNDAMENTO DE LA DECISIÓN", texto_institucional(observaciones or "Sin observaciones.")),
+            ],
+            nota="Documento generado por CertiSENA y firmado electrónicamente por el líder del comité de la apelación.",
+            nombre_archivo=f"acta-apelacion-{datos['radicado'] or id_apelacion}.pdf",
+        )
+        try:
+            pdf_firmado, huella_pdf, huella_firmante = await asyncio.to_thread(
+                firmar_pdf_pades, pdf, lider["id_usuario"], lider["correo"]
+            )
+        except FirmaPadesError as exc:
+            await self.db.rollback()
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+        return {"pdf": pdf_firmado, "huella_pdf": huella_pdf, "huella_firmante": huella_firmante, "datos": datos}
+
+    async def _guardar_acta(self, id_apelacion: UUID, decision: str, firmado: dict, usuario: dict) -> dict:
+        """Guarda el acta firmada (sin commit: va en la transacción de la decisión)."""
+        id_acta = uuid4()
+        ruta = self._ruta_acta(id_acta)
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_bytes(firmado["pdf"])
+        await almacen_archivos.guardar(
+            self._clave_acta(id_acta), firmado["pdf"], db=self.db, disco=ruta,
+            content_type="application/pdf", usuario=usuario,
+        )
+        await self.db.execute(text("""
+            INSERT INTO apelacion_acta (
+                id_acta, id_apelacion, decision, huella_pdf, huella_firmante,
+                id_usuario_firmante, datos, fecha_firma
+            ) VALUES (
+                :id_acta, :id_apelacion, :decision, :huella_pdf, :huella_firmante,
+                :id_usuario, CAST(:datos AS JSONB), CURRENT_TIMESTAMP
+            );
+        """), {
+            "id_acta": str(id_acta),
+            "id_apelacion": str(id_apelacion),
+            "decision": decision,
+            "huella_pdf": firmado["huella_pdf"],
+            "huella_firmante": firmado["huella_firmante"],
+            "id_usuario": str(usuario.get("id_usuario")),
+            "datos": json.dumps(firmado["datos"], ensure_ascii=False),
+        })
+        return {"id_acta": str(id_acta), "decision": decision, "huella_pdf": firmado["huella_pdf"]}
+
+    async def acta_de_apelacion(self, id_apelacion: UUID) -> dict | None:
+        resultado = await self.db.execute(text("""
+            SELECT aa.id_acta, aa.decision, aa.fecha_firma, COALESCE(u.nombre, u.correo) AS firmante
+            FROM apelacion_acta aa
+            LEFT JOIN usuario u ON u.id_usuario = aa.id_usuario_firmante
+            WHERE aa.id_apelacion = :id_apelacion
+            ORDER BY aa.fecha_firma DESC
+            LIMIT 1;
+        """), {"id_apelacion": str(id_apelacion)})
+        fila = resultado.mappings().first()
+        return dict(fila) if fila else None
+
+    async def descargar_acta(self, id_apelacion: UUID, usuario: dict) -> tuple[bytes, str] | None:
+        apelacion = await self.get_apelacion_by_id(id_apelacion, usuario)
+        if not apelacion:
+            return None
+        resultado = await self.db.execute(text("""
+            SELECT id_acta, huella_pdf FROM apelacion_acta
+            WHERE id_apelacion = :id_apelacion
+            ORDER BY fecha_firma DESC LIMIT 1;
+        """), {"id_apelacion": str(id_apelacion)})
+        acta = resultado.mappings().first()
+        if not acta:
+            return None
+        contenido = await almacen_archivos.leer(
+            self._clave_acta(acta["id_acta"]), db=self.db, disco=self._ruta_acta(acta["id_acta"])
+        )
+        if contenido is None:
+            return None
+        if not hmac.compare_digest(hashlib.sha256(contenido).hexdigest(), acta["huella_pdf"]):
+            raise HTTPException(status_code=409, detail="La huella del acta no coincide; se bloqueó la descarga.")
+        return contenido, f"acta-apelacion-{apelacion.get('radicado') or id_apelacion}.pdf"
+
     async def cambiar_estado_dictamen(self, id_apelacion: UUID, nuevo_estado: str, usuario: dict) -> dict:
         apelacion = await self.get_apelacion_by_id(id_apelacion, usuario)
+        if apelacion:
+            await self.exigir_lider(id_apelacion, usuario)
         transiciones = {
             "APROBADA": APELACION_EDITABLE,
             "RECHAZADA": APELACION_EDITABLE,
@@ -1060,6 +1299,10 @@ class ApelacionesService:
             # Cerrada, cancelada u otro estado: no se certifica desde aquí.
             return {"solicitud_actualizada": solicitud_actualizada, "certificado": None}
 
+        # El certificado lo firma el líder del comité de la apelación: queda
+        # como líder del expediente (sus certificados pendientes pasan a él).
+        await self._lider_apelacion_firma_expediente(id_apelacion, id_solicitud, usuario)
+
         from modules.certificados.certificados_service import CertificadosService
 
         certificados = CertificadosService(self.db)
@@ -1072,6 +1315,16 @@ class ApelacionesService:
                 fila, borrador, await lider_de_expediente(self.db, fila["id_solicitud"])
             )
         return {"solicitud_actualizada": solicitud_actualizada, "certificado": borrador}
+
+    async def _lider_apelacion_firma_expediente(self, id_apelacion: UUID, id_solicitud, usuario: dict) -> None:
+        from modules.comite import lider_expediente
+
+        lider = await self.lider_de_apelacion(id_apelacion)
+        if not lider or not await lider_expediente.modo_por_expediente(self.db):
+            return
+        await self.db.execute(text("SELECT pg_advisory_xact_lock(76139521, 11);"))
+        await lider_expediente.fijar(self.db, id_solicitud, lider["id_usuario"], usuario)
+        await self.db.commit()
 
     async def _estado_solicitud(self, id_solicitud) -> str | None:
         resultado = await self.db.execute(text(

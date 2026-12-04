@@ -336,7 +336,7 @@ async def test_los_evaluadores_originales_no_aparecen_entre_los_elegibles():
 async def test_asignar_a_un_auditor_le_pasa_el_rol_a_comite():
     db = BaseFalsa()
 
-    resultado = await ApelacionesService(db).assign_committee(ID_APELACION, [ID_AUDITOR])
+    resultado = await ApelacionesService(db).assign_committee(ID_APELACION, [ID_AUDITOR], id_lider=ID_AUDITOR)
 
     assert resultado["cambios_de_rol"] == [{
         "id_usuario": str(ID_AUDITOR),
@@ -352,7 +352,7 @@ async def test_no_se_puede_asignar_un_auditor_sin_postulacion_aprobada():
     db = BaseFalsa(auditores_no_aprobados=[ID_AUDITOR])
 
     with pytest.raises(HTTPException) as error:
-        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_AUDITOR])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_AUDITOR], id_lider=ID_AUDITOR)
 
     assert error.value.status_code == 400
     assert not db.hubo("UPDATE usuario SET rol_id")
@@ -362,7 +362,7 @@ async def test_no_se_puede_asignar_un_auditor_sin_postulacion_aprobada():
 async def test_a_quien_ya_es_del_comite_no_se_le_toca_el_rol():
     db = BaseFalsa(sin_comite=[])
 
-    resultado = await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO])
+    resultado = await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO], id_lider=ID_MIEMBRO)
 
     assert resultado["cambios_de_rol"] == []
     assert not db.hubo("UPDATE usuario SET rol_id")
@@ -372,7 +372,7 @@ async def test_si_no_existe_el_rol_comite_no_se_asigna_nada():
     db = BaseFalsa(rol_comite=None)
 
     with pytest.raises(HTTPException) as error:
-        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_AUDITOR])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_AUDITOR], id_lider=ID_AUDITOR)
 
     assert error.value.status_code == 409
     assert not db.hubo("INSERT INTO apelacion_comite")
@@ -383,7 +383,7 @@ async def test_el_cambio_de_rol_no_alcanza_a_quien_evaluo_la_solicitud():
     db = BaseFalsa()
 
     with pytest.raises(HTTPException) as error:
-        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_EVALUADOR])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_EVALUADOR], id_lider=ID_EVALUADOR)
 
     assert error.value.status_code == 409
     assert not db.hubo("UPDATE usuario SET rol_id")

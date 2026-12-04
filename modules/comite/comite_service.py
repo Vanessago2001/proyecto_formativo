@@ -178,6 +178,11 @@ class ComiteService:
         # Imparcialidad: el miembro del Comité que ya decidió la solicitud en
         # una ronda anterior o decidió su apelación recibe 404.
         await exigir_imparcialidad(self.db, id_solicitud, usuario)
+        # Comité por expediente: decidir y cerrar solo el líder; evaluar los
+        # miembros de su comité; el Coordinador solo consulta (y reabre).
+        from modules.comite.comite_expediente import exigir_permiso_accion
+
+        await exigir_permiso_accion(self.db, id_solicitud, accion, usuario)
 
         estado_actual = solicitud["estado"]
         nuevo_estado = CAMBIOS_ESTADO.get(accion)
@@ -268,11 +273,13 @@ class ComiteService:
                 WHERE id_solicitud = :id_solicitud
                   AND estado IN ('GENERADA', 'FIRMADA');
             """), {"id_solicitud": str(id_solicitud)})
-            # Ronda nueva: el líder del expediente se libera y el Coordinador
-            # elige otro entre quienes participen en esta ronda.
+            # Ronda nueva: el comité y el líder del expediente se liberan y el
+            # Coordinador arma un comité nuevo.
+            from modules.comite import comite_expediente
             from modules.comite.lider_expediente import terminar_por_reapertura
 
             await terminar_por_reapertura(self.db, id_solicitud)
+            await comite_expediente.terminar_por_reapertura(self.db, id_solicitud)
 
         datos_json = json.dumps(datos, ensure_ascii=False, default=str)
         guardado = await self.db.execute(

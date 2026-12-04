@@ -1,6 +1,10 @@
 -- =====================================================================
 -- CertiSENA — Líder del Comité por expediente (17/11/2026)
 --
+-- 03/12/2026: ya NO hace falta correrlo a mano. certificados_bootstrap.py
+-- aplica estos mismos cambios al arrancar, porque el comité de cada
+-- expediente (modules/comite/comite_expediente.py) los necesita.
+--
 -- Decisión: el Coordinador elige el líder del comité de CADA expediente,
 -- entre los miembros del Comité que participaron en su evaluación. Ese
 -- líder firma el acta y el certificado de ese expediente.

@@ -207,21 +207,42 @@ async def test_la_evidencia_usa_la_columna_y_el_tipo_que_admite_la_base(archivo,
     assert parametros["id_usuario_subio"] == ID_USUARIO
 
 
-async def test_queda_registrado_quien_revisa_la_apelacion():
+LIDER_APELACION = {"id_usuario": ID_USUARIO, "role_name": "Comité", "nombre": "líder"}
+
+
+@pytest.fixture
+def firma_del_lider(monkeypatch):
+    """
+    El líder del comité decide y firma (03/12/2026). La firma PAdES se prueba
+    en tests/test_comite_por_expediente.py; aquí se simula.
+    """
+    from unittest.mock import AsyncMock
+
+    from modules.certificados.firma_service import FirmaService
+
+    monkeypatch.setattr(ApelacionesService, "exigir_lider", AsyncMock(return_value=LIDER_APELACION))
+    monkeypatch.setattr(ApelacionesService, "_acta_firmada", AsyncMock(return_value={"pdf": b"%PDF", "huella_pdf": "h",
+                                                                                     "huella_firmante": "f", "datos": {}}))
+    monkeypatch.setattr(ApelacionesService, "_guardar_acta", AsyncMock(return_value={"id_acta": "a"}))
+    monkeypatch.setattr(ApelacionesService, "aplicar_apelacion_favorable", AsyncMock(return_value={}))
+    monkeypatch.setattr(FirmaService, "verificar", AsyncMock(return_value={"id_usuario": ID_USUARIO}))
+
+
+async def test_queda_registrado_quien_revisa_la_apelacion(firma_del_lider):
     db = BaseFalsa()
 
-    await ApelacionesService(db).registrar_decision_final(ID_APELACION, "RECHAZADA", "sin merito", USUARIO)
+    await ApelacionesService(db).registrar_decision_final(ID_APELACION, "RECHAZADA", "sin merito", LIDER_APELACION, "clave")
 
     sql = db.sql_de("UPDATE apelacion")
     assert "id_usuario_revisa = :id_usuario" in sql
     assert db.parametros_de("UPDATE apelacion")["id_usuario"] == ID_USUARIO
 
 
-async def test_el_estado_lleva_tipo_explicito():
+async def test_el_estado_lleva_tipo_explicito(firma_del_lider):
     """Sin el CAST, PostgreSQL rechaza la consulta por tipos ambiguos."""
     db = BaseFalsa()
 
-    await ApelacionesService(db).registrar_decision_final(ID_APELACION, "APROBADA", None, USUARIO)
+    await ApelacionesService(db).registrar_decision_final(ID_APELACION, "APROBADA", None, LIDER_APELACION, "clave")
 
     assert "CAST(:decision AS VARCHAR)" in db.sql_de("UPDATE apelacion")
 
@@ -238,7 +259,7 @@ async def test_no_se_asigna_comite_a_una_apelacion_inexistente():
     db = SinApelacion()
 
     with pytest.raises(HTTPException) as error:
-        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_USUARIO])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_USUARIO], id_lider=ID_USUARIO)
 
     assert error.value.status_code == 404
     assert not any(sql.startswith("INSERT INTO apelacion_comite") for sql, _ in db.sentencias)
@@ -373,7 +394,7 @@ async def test_no_se_asigna_al_comite_que_evaluo_la_solicitud_original():
     db = BaseConComite()
 
     with pytest.raises(HTTPException) as error:
-        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_EVALUADOR])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_EVALUADOR], id_lider=ID_EVALUADOR)
 
     assert error.value.status_code == 409
     assert "distinto" in error.value.detail
@@ -387,7 +408,7 @@ async def test_no_se_asigna_un_usuario_que_no_existe():
     desconocido = uuid.uuid4()
 
     with pytest.raises(HTTPException) as error:
-        await ApelacionesService(db).assign_committee(ID_APELACION, [desconocido])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [desconocido], id_lider=desconocido)
 
     assert error.value.status_code == 400
     assert str(desconocido) in error.value.detail
@@ -397,7 +418,7 @@ async def test_no_se_asigna_un_usuario_que_no_existe():
 async def test_se_asigna_un_comite_distinto_y_queda_la_traza_de_quien_evaluo():
     db = BaseConComite()
 
-    resultado = await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO])
+    resultado = await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO], id_lider=ID_MIEMBRO)
 
     assert resultado["miembros_comite"] == [ID_MIEMBRO]
     assert db.parametros_de("INSERT INTO apelacion_comite")["id_usuario"] == ID_MIEMBRO
@@ -410,7 +431,7 @@ async def test_una_asignacion_mixta_se_rechaza_completa():
     db = BaseConComite()
 
     with pytest.raises(HTTPException):
-        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO, ID_EVALUADOR])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO, ID_EVALUADOR], id_lider=ID_MIEMBRO)
 
     assert not any(sql.startswith("DELETE FROM apelacion_comite") for sql, _ in db.sentencias)
 
@@ -428,7 +449,7 @@ async def test_no_se_asigna_comite_a_una_apelacion_que_no_existe():
     db.execute = sin_apelacion
 
     with pytest.raises(HTTPException) as error:
-        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO])
+        await ApelacionesService(db).assign_committee(ID_APELACION, [ID_MIEMBRO], id_lider=ID_MIEMBRO)
 
     assert error.value.status_code == 404
 

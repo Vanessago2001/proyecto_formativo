@@ -71,6 +71,11 @@ PIEZAS_CLAVE = (
     ("columna", "calculo_auditoria.desglose"),
     ("columna", "solicitud.fecha_envio_comite"),
     ("columna", "historial_asignacion_auditor.id_programacion"),
+    ("tabla", "comite_expediente_miembro"),
+    ("tabla", "apelacion_acta"),
+    ("columna", "apelacion_comite.es_lider"),
+    ("columna", "asignacion_lider_comite.id_solicitud"),
+    ("columna", "comite_acta.datos"),
 )
 
 

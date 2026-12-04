@@ -92,6 +92,132 @@
     .firma-tras-error:empty { display: none; }
     .firma-tras-ok { border-color: #b7dfa0; background: #f3fbee; }
     .firma-tras-ok #firmaTrasDictamenEstado { color: #1f4d00; font-weight: 600; }
+    /* Decisión del comité (03/12/2026): dos opciones claras en lugar de una fila de botones. */
+    .dictamen-campo label { display: block; font-size: 13px; font-weight: 600; color: #374151; margin-bottom: 6px; }
+    .dictamen-campo small { display: block; margin-top: 4px; }
+    .decision-opciones { border: 0; padding: 0; margin: 16px 0 6px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .decision-opciones legend { font-size: 13px; font-weight: 700; color: #1f2937; margin-bottom: 8px; padding: 0; }
+    .decision-opcion { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 2px solid #e2e8f0; border-radius: 12px; background: #fff; transition: border-color .15s, box-shadow .15s, background .15s; }
+    .decision-opcion:hover:not(:disabled) { box-shadow: 0 4px 14px rgba(15, 23, 42, .08); }
+    .decision-opcion:focus-visible { outline: 3px solid #3baa01; outline-offset: 2px; }
+    .decision-opcion:disabled { cursor: not-allowed; opacity: .55; }
+    .decision-opcion.otorgar:hover:not(:disabled) { border-color: #39a900; background: #f3fbee; }
+    .decision-opcion.no-otorgar:hover:not(:disabled) { border-color: #c62828; background: #fdf2f2; }
+    .decision-icono { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; font-size: 18px; font-weight: 800; color: #fff; }
+    .decision-opcion.otorgar .decision-icono { background: #39a900; }
+    .decision-opcion.no-otorgar .decision-icono { background: #c62828; }
+    .decision-texto strong { display: block; font-size: 15px; color: #1f2937; margin-bottom: 3px; }
+    .decision-texto small { display: block; font-size: 12.5px; color: #64748b; line-height: 1.4; }
+    .dictamen-banner { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; margin: 0 0 14px; font-weight: 600; }
+    .dictamen-banner.aprobado { background: #f3fbee; border: 1px solid #b7dfa0; color: #1f4d00; }
+    .dictamen-banner.rechazado { background: #fdf2f2; border: 1px solid #f1b5b5; color: #8a1c1c; }
+    .dictamen-banner .decision-icono { width: 28px; height: 28px; font-size: 15px; }
+    .dictamen-banner.aprobado .decision-icono { background: #39a900; }
+    .dictamen-banner.rechazado .decision-icono { background: #c62828; }
+    .dictamen-nota { padding: 10px 12px; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; color: #334155; font-size: 13px; margin: 0 0 12px; }
+    .aporte-caja { margin-top: 18px; padding-top: 14px; border-top: 1px dashed #e2e8f0; }
+    .aporte-caja > label { display: block; font-size: 13px; font-weight: 700; color: #1f2937; margin-bottom: 6px; }
+    .aporte-fila { display: flex; gap: 8px; flex-wrap: wrap; }
+    .aporte-fila select { flex: 1 1 220px; min-height: 38px; padding: 7px 10px; border: 1px solid var(--campo-borde, #7f8b9e); border-radius: 6px; font: inherit; background: #fff; }
+    #confirmarDecisionDialog.otorgar h2 { color: #256d00; }
+    #confirmarDecisionDialog.no-otorgar h2 { color: #a01c1c; }
+    .confirmar-comentario { margin: 10px 0 0; padding: 10px 12px; background: #f8fafc; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; color: #1f2937; }
+    .acta-estado { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .acta-estado.firmada { background: #e4f1dc; color: #1f4d00; }
+    .acta-estado.generada { background: #fff4de; color: #7c4a00; }
+    .acta-estado.anulada { background: #eef2f6; color: #475569; }
+    /* Firma del acta (03/12/2026): diálogo y bloque tras el dictamen. */
+    .modal-firma { width: min(560px, calc(100vw - 32px)); }
+    .firma-cabecera { display: flex; align-items: center; gap: 14px; }
+    .firma-sello { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 12px; background: #e4f1dc; color: #256d00; }
+    .firma-sello svg { width: 24px; height: 24px; }
+    .firma-documento { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; margin-bottom: 16px; }
+    .firma-documento-icono { flex: 0 0 auto; width: 40px; height: 48px; border-radius: 6px; background: linear-gradient(180deg, #f8fafc, #eef2f6); border: 1px solid #cbd5e1; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 10px; font-weight: 800; letter-spacing: .5px; }
+    .firma-documento strong { display: block; font-size: 15px; color: #1f2937; }
+    .firma-documento small { display: block; color: #64748b; font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+    .firma-documento .firma-dictamen { margin-top: 8px; }
+    .firma-campo label { display: block; font-size: 13px; font-weight: 700; color: #1f2937; margin-bottom: 6px; }
+    .firma-clave { display: flex; align-items: stretch; border: 1px solid #94a3b8; border-radius: 8px; overflow: hidden; background: #fff; transition: border-color .15s, box-shadow .15s; }
+    .firma-clave:focus-within { border-color: #3baa01; box-shadow: 0 0 0 3px rgba(59, 170, 1, .18); }
+    .firma-clave input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; padding: 10px 12px; font: inherit; font-size: 15px; letter-spacing: .5px; background: transparent; }
+    .firma-clave button { all: unset; cursor: pointer; padding: 0 14px; font-size: 12.5px; font-weight: 700; color: #256d00; border-left: 1px solid #e2e8f0; background: #f8fafc; }
+    .firma-clave button:hover { background: #eef6e9; }
+    .firma-clave button:focus-visible { outline: 2px solid #3baa01; outline-offset: -2px; }
+    .firma-ayuda { display: block; margin-top: 6px; font-size: 12.5px; color: #64748b; }
+    .firma-error { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #fdf2f2; border: 1px solid #f1b5b5; color: #8a1c1c; font-size: 13px; font-weight: 600; }
+    .firma-error:empty { display: none; }
+    .firma-nota { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: #f8fafc; color: #475569; font-size: 12.5px; }
+    .firma-nota svg { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 1px; color: #256d00; }
+    .btn-firmar { display: inline-flex; align-items: center; gap: 8px; }
+    .btn-firmar svg { width: 16px; height: 16px; }
+    .btn-firmar .firma-girando { display: none; width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.5); border-top-color: #fff; border-radius: 50%; animation: firma-giro .8s linear infinite; }
+    .btn-firmar.cargando .firma-girando { display: inline-block; }
+    .btn-firmar.cargando svg { display: none; }
+    @keyframes firma-giro { to { transform: rotate(360deg); } }
+    /* Bloque "firme el acta" justo después de decidir. */
+    .firma-tras-dictamen.tarjeta-firma { display: block; padding: 18px 20px; border: 1px solid #dbe7d4; border-radius: 14px; background: #fbfdf9; margin: 0 0 18px; }
+    .tarjeta-firma .firma-cabecera h4 { margin: 0; font-size: 16px; color: #1f2937; }
+    .tarjeta-firma .firma-cabecera p { margin: 2px 0 0; font-size: 13px; color: #64748b; }
+    .firma-pasos { list-style: none; display: flex; gap: 0; padding: 0; margin: 16px 0; counter-reset: paso; }
+    .firma-pasos li { flex: 1 1 0; position: relative; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #94a3b8; counter-increment: paso; }
+    .firma-pasos li::before { content: counter(paso); display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: #fff; border: 2px solid #cbd5e1; color: #94a3b8; font-weight: 800; z-index: 1; }
+    .firma-pasos li + li::after { content: ""; position: absolute; top: 14px; right: 50%; width: 100%; height: 2px; background: #cbd5e1; z-index: 0; }
+    .firma-pasos li.hecho { color: #256d00; }
+    .firma-pasos li.hecho::before { content: "✓"; background: #39a900; border-color: #39a900; color: #fff; }
+    .firma-pasos li.hecho + li::after, .firma-pasos li.hecho::after { background: #39a900; }
+    .firma-pasos li.actual { color: #1f2937; }
+    .firma-pasos li.actual::before { border-color: #39a900; color: #256d00; box-shadow: 0 0 0 4px rgba(57, 169, 0, .15); }
+    .firma-pasos li.fallo { color: #a01c1c; }
+    .firma-pasos li.fallo::before { content: "!"; border-color: #c62828; color: #c62828; }
+    .tarjeta-firma .firma-fila-envio { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+    .tarjeta-firma .firma-fila-envio .firma-clave { flex: 1 1 240px; }
+    .tarjeta-firma #firmaTrasDictamenEstado { margin: 0 0 12px; font-size: 13px; }
+    .tarjeta-firma.firma-tras-ok { border-color: #b7dfa0; background: #f3fbee; }
+    .tarjeta-firma.firma-tras-ok #firmaTrasDictamenEstado { color: #1f4d00; font-weight: 700; font-size: 14px; }
+    .firma-tras-aviso { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: #fff8e6; border: 1px solid #f0c36d; }
+    /* Modal "Asignar comité" (03/12/2026): mismo diseño que el de Apelaciones (static/apelacion.html). */
+    .modal-comite { width: min(940px, calc(100vw - 32px)); max-width: none; max-height: min(90vh, 860px); padding: 0; border: 1px solid var(--gris-200, #e2e8f0); border-radius: 16px; color: var(--gris-900, #0f172a); box-shadow: 0 24px 70px rgba(15, 23, 42, .28); overflow: hidden; }
+    .modal-comite[open] { display: flex; flex-direction: column; }
+    .modal-comite::backdrop { background: rgba(15, 23, 42, .55); backdrop-filter: blur(2px); }
+    .modal-comite-header, .modal-comite-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 22px; background: #f8fafc; }
+    .modal-comite-header { border-bottom: 1px solid var(--gris-200, #e2e8f0); }
+    .modal-comite-header h2 { margin: 0; color: var(--verde-800, #256d00); font-size: 20px; }
+    .modal-comite-header p { margin: 4px 0 0; color: var(--gris-500, #64748b); font-size: 13px; }
+    .modal-comite-body { min-height: 0; padding: 18px 22px; overflow-y: auto; }
+    .modal-comite-footer { justify-content: flex-end; border-top: 1px solid var(--gris-200, #e2e8f0); }
+    .comite-busqueda { display: grid; gap: 6px; margin-bottom: 14px; }
+    .comite-busqueda label { color: var(--verde-800, #256d00); font-size: 13px; font-weight: 700; }
+    .comite-busqueda input { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid #94a3b8; border-radius: 8px; font: inherit; }
+    .auditores-elegibles-lista { display: grid; gap: 10px; }
+    .auditor-elegible { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--gris-200, #e2e8f0); border-radius: 12px; background: #fff; }
+    .auditor-elegible.restringido { background: #fffbeb; border-color: #f3d28b; }
+    .auditor-elegible input[type="checkbox"], .auditor-elegible input[type="radio"] { width: 18px; height: 18px; accent-color: var(--verde-600, #3baa01); }
+    .auditor-elegible-info { min-width: 0; }
+    .auditor-elegible-info strong { display: block; margin-bottom: 3px; overflow-wrap: anywhere; }
+    .auditor-elegible-info small { color: var(--gris-500, #64748b); overflow-wrap: anywhere; }
+    .auditor-elegible-estados { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .auditor-elegible-badge { display: inline-block; padding: 3px 8px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 700; }
+    .auditor-elegible-badge.restriccion { background: #fef3c7; color: #92400e; }
+    .auditor-elegible-badge.asignado { background: var(--azul-100, #dbeafe); color: var(--azul-700, #1d4ed8); }
+    .auditor-elegible-badge.lider { background: #e4f1dc; color: #1f4d00; }
+    .auditor-elegible-lider { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+    .comite-paginacion { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 16px; }
+    .comite-paginacion span { color: var(--gris-700, #334155); font-size: 13px; font-weight: 700; }
+    .empty-state { padding: 16px; border: 1px dashed #cbd5e1; border-radius: 12px; background: #f8fafc; color: var(--gris-500, #64748b); }
+    .competencia-lista { display: grid; gap: 12px; }
+    .competencia-card { padding: 14px 16px; border: 1px solid var(--gris-200, #e2e8f0); border-radius: 12px; background: #f8fafc; }
+    .competencia-card h3 { margin: 0 0 10px; color: var(--verde-800, #256d00); font-size: 15px; }
+    .competencia-card dl { display: grid; grid-template-columns: minmax(110px, .7fr) minmax(0, 1.3fr); gap: 7px 12px; margin: 0; font-size: 13px; }
+    .competencia-card dt { color: var(--gris-500, #64748b); font-weight: 700; }
+    .competencia-card dd { margin: 0; overflow-wrap: anywhere; }
+    @media (max-width: 600px) {
+      .modal-comite { width: calc(100vw - 16px); max-height: 94vh; border-radius: 12px; }
+      .modal-comite-header, .modal-comite-body, .modal-comite-footer { padding: 14px; }
+      .auditor-elegible { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+      .auditor-elegible > label.auditor-elegible-lider, .auditor-elegible > button { grid-column: 2; justify-self: start; }
+      .comite-paginacion { gap: 8px; }
+      .competencia-card dl { grid-template-columns: 1fr; gap: 3px; }
+    }
   </style>
 </head>
 
@@ -123,6 +249,7 @@
           <!-- "Expedientes pendientes" e "Historial de decisiones" se unificaron en "Expedientes". -->
           <button class="comite-nav-link active" type="button" data-view="expedientes">Expedientes</button>
           <button class="comite-nav-link" type="button" data-view="firmas" id="firmasNav" hidden>Pendientes de firma</button>
+          <button class="comite-nav-link" type="button" data-view="actas" id="actasNav">Actas del comité</button>
           <!-- "Gestión de certificados" se quitó del Comité: el líder firma sus certificados en "Pendientes de firma". -->
           <a class="comite-nav-link" href="/apelacion">Apelaciones asignadas</a>
         </nav>
@@ -250,7 +377,7 @@
                       <th>Estado</th>
                       <th>Decisión</th>
                       <th>Firmas</th>
-                      <th>Líder del comité</th>
+                      <th>Comité del expediente</th>
                       <th>Acción</th>
                     </tr>
                   </thead>
@@ -268,6 +395,35 @@
               </div>
             </section>
           </div>
+        </section>
+
+        <!-- Actas del comité (03/12/2026): las ven el Coordinador y los miembros del comité de cada expediente. -->
+        <section id="actasView" class="comite-panel comite-view-hidden" hidden>
+          <div class="comite-panel-heading">
+            <div>
+              <h3>Actas del comité</h3>
+              <p>Actas de los dictámenes (se otorgue o no la certificación) y de las apelaciones. Las firmadas por el líder se pueden descargar.</p>
+            </div>
+            <button id="actasActualizar" class="comite-button secondary btn btn-secundario" type="button">Actualizar</button>
+          </div>
+          <div class="historial-filtros">
+            <div class="historial-filtro historial-buscar">
+              <label for="actasBuscar">Buscar</label>
+              <input id="actasBuscar" type="search" placeholder="Código del expediente, empresa o NIT" autocomplete="off">
+            </div>
+            <div class="historial-filtro">
+              <label for="actasEstado">Estado</label>
+              <select id="actasEstado">
+                <option value="">Todas</option>
+                <option value="FIRMADA">Firmadas</option>
+                <option value="GENERADA">Pendientes de firma</option>
+                <option value="ANULADA">Anuladas (dictamen reabierto)</option>
+              </select>
+            </div>
+          </div>
+          <div id="actasContenido" class="comite-history-content">Cargando...</div>
+          <h4 style="margin-top:20px;">Actas de apelaciones</h4>
+          <div id="actasApelacion" class="comite-history-content">Cargando...</div>
         </section>
 
         <!-- Panel del líder: certificados de solicitudes aprobadas que esperan su firma. -->
@@ -308,6 +464,18 @@
     </div>
   </main>
 
+  <!-- Confirmación de la decisión del líder (otorgar o no la certificación). -->
+  <dialog id="confirmarDecisionDialog" class="dictamen-dialog" aria-labelledby="confirmarDecisionTitulo" aria-describedby="confirmarDecisionTexto">
+    <h2 id="confirmarDecisionTitulo">Confirmar decisión</h2>
+    <p id="confirmarDecisionTexto" class="comite-muted"></p>
+    <p style="margin:12px 0 0;font-size:13px;font-weight:600;color:#374151;">Fundamento que verá la empresa:</p>
+    <div id="confirmarDecisionComentario" class="confirmar-comentario"></div>
+    <div class="comite-decision-actions">
+      <button id="confirmarDecisionNo" class="comite-button secondary btn btn-secundario" type="button">Volver</button>
+      <button id="confirmarDecisionSi" class="comite-button primary btn btn-primario" type="button">Confirmar</button>
+    </div>
+  </dialog>
+
   <dialog id="dictamenDialog" class="dictamen-dialog" aria-labelledby="dictamenTitulo">
     <h2 id="dictamenTitulo">Dictamen final</h2>
     <div id="dictamenContenido"></div>
@@ -334,30 +502,85 @@
     </form>
   </dialog>
 
-  <dialog id="liderDialog" class="dictamen-dialog" aria-labelledby="liderTitulo">
-    <form id="liderForm">
-      <h2 id="liderTitulo">Líder del comité de este expediente</h2>
-      <p id="liderContexto" class="comite-muted"></p>
-      <p class="comite-muted">Solo aparecen los miembros del Comité que participaron en la evaluación de este expediente. El líder firma su acta y su certificado.</p>
-      <label for="liderSelect">Líder del comité</label>
-      <select id="liderSelect" required></select>
-      <p id="liderSinCandidatos" class="comite-muted" hidden>Nadie del Comité ha participado todavía en la evaluación de este expediente.</p>
-      <div class="comite-decision-actions">
-        <button id="liderCancelar" class="comite-button secondary btn btn-secundario" type="button">Cancelar</button>
-        <button id="liderGuardar" class="comite-button primary btn btn-primario" type="submit">Guardar líder</button>
+  <!-- El Coordinador arma el comité de CADA expediente: miembros y líder.
+       Mismo diseño que "Asignar comité de la apelación" (static/apelacion.html). -->
+  <dialog id="liderDialog" class="modal-comite" aria-labelledby="liderTitulo">
+    <div class="modal-comite-header">
+      <div>
+        <h2 id="liderTitulo">Asignar comité del expediente</h2>
+        <p>Seleccione los miembros del Comité que evaluarán este expediente y marque a uno como <strong>líder</strong>: solo el líder decide si se otorga la certificación y firma el acta y el certificado. Quienes están impedidos no se pueden asignar.</p>
+        <p id="liderContexto"></p>
+        <p id="comiteResumen" aria-live="polite"></p>
       </div>
-    </form>
+      <button class="btn btn-secundario secondary" id="liderCerrar" type="button" aria-label="Cerrar modal">Cerrar</button>
+    </div>
+    <div class="modal-comite-body">
+      <p id="comiteAviso" class="aviso-firmas aviso-lider" role="status" hidden></p>
+      <div class="comite-busqueda">
+        <label for="buscarMiembroComite">Buscar por nombre o correo</label>
+        <input id="buscarMiembroComite" type="search" autocomplete="off" placeholder="Escriba un nombre o correo electrónico">
+      </div>
+      <div id="comiteMiembros" class="auditores-elegibles-lista" aria-live="polite"></div>
+      <div class="comite-paginacion" aria-label="Paginación de miembros del Comité">
+        <button class="btn btn-secundario secondary" id="paginaMiembrosAnterior" type="button">Anterior</button>
+        <span id="estadoPaginacionMiembros" aria-live="polite">Página 0 de 0</span>
+        <button class="btn btn-secundario secondary" id="paginaMiembrosSiguiente" type="button">Siguiente</button>
+      </div>
+    </div>
+    <div class="modal-comite-footer">
+      <button class="btn btn-secundario secondary" id="liderCancelar" type="button">Cancelar</button>
+      <button class="btn btn-primario primary" id="liderGuardar" type="button" disabled>Asignar comité</button>
+    </div>
   </dialog>
 
-  <dialog id="actaSignDialog" aria-labelledby="actaSignTitle">
-    <form id="actaSignForm">
-      <h2 id="actaSignTitle">Firmar acta del Comité</h2>
-      <p>La firma se aplicará con el certificado digital del líder asignado.</p>
-      <label for="actaSignPassword">Contraseña de firma</label>
-      <input id="actaSignPassword" type="password" autocomplete="current-password" required>
-      <div class="comite-decision-actions">
-        <button id="cancelActaSign" class="comite-button secondary" type="button">Cancelar</button>
-        <button id="confirmActaSign" class="comite-button primary" type="submit">Firmar acta</button>
+  <dialog id="modalCompetenciasMiembro" class="modal-comite" aria-labelledby="competenciasMiembroTitulo">
+    <div class="modal-comite-header">
+      <div>
+        <h2 id="competenciasMiembroTitulo">Competencias</h2>
+        <p id="competenciasMiembroNombre"></p>
+      </div>
+      <button class="btn btn-secundario secondary" id="competenciasMiembroCerrar" type="button">Volver</button>
+    </div>
+    <div class="modal-comite-body">
+      <div id="listaCompetenciasMiembro" class="competencia-lista" aria-live="polite"></div>
+    </div>
+  </dialog>
+
+  <!-- Firma del acta por el líder (mismo estilo que los demás modales del Comité). -->
+  <dialog id="actaSignDialog" class="modal-comite modal-firma" aria-labelledby="actaSignTitle" aria-describedby="actaSignSubtitulo">
+    <form id="actaSignForm" style="display:contents">
+      <div class="modal-comite-header">
+        <div class="firma-cabecera">
+          <span class="firma-sello"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></span>
+          <div>
+            <h2 id="actaSignTitle">Firmar acta del comité</h2>
+            <p id="actaSignSubtitulo">Firma electrónica con su certificado digital de líder.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-comite-body">
+        <div class="firma-documento">
+          <span class="firma-documento-icono" aria-hidden="true">PDF</span>
+          <div>
+            <strong id="actaSignDocumento">Acta definitiva</strong>
+            <small id="actaSignEmpresa"></small>
+            <div id="actaSignDictamen" class="firma-dictamen"></div>
+          </div>
+        </div>
+        <div class="firma-campo">
+          <label for="actaSignPassword">Contraseña de firma</label>
+          <div class="firma-clave">
+            <input id="actaSignPassword" type="password" autocomplete="off" required placeholder="Escriba su contraseña de firma">
+            <button type="button" data-mostrar-clave="actaSignPassword" aria-pressed="false">Mostrar</button>
+          </div>
+          <small class="firma-ayuda">Es la contraseña de firma, distinta a la de inicio de sesión.</small>
+        </div>
+        <p id="actaSignError" class="firma-error" role="alert"></p>
+        <div class="firma-nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg><span>Al firmar, el PDF queda sellado digitalmente (PAdES) y ya no se puede modificar. La empresa podrá descargarlo desde su portal.</span></div>
+      </div>
+      <div class="modal-comite-footer">
+        <button id="cancelActaSign" class="btn btn-secundario secondary" type="button">Cancelar</button>
+        <button id="confirmActaSign" class="btn btn-primario primary btn-firmar" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span class="firma-girando" aria-hidden="true"></span><span class="btn-firmar-texto">Firmar acta</span></button>
       </div>
     </form>
   </dialog>
@@ -375,7 +598,10 @@
       const payload = parseToken(token);
       const role = String(payload && (payload.role_name || payload.rol || "") || "").trim().toLowerCase();
       const roleLabel = payload && (payload.role_name || payload.rol) ? payload.role_name || payload.rol : "Usuario";
-      const canDecide = ["adm", "admin", "administrador", "coordinador", "comite", "comité"].includes(role);
+      // Evaluar y decidir es del Comité (y dentro de él, decidir y firmar solo
+      // del líder de cada expediente). El Coordinador solo consulta el
+      // expediente y los documentos del auditor y arma el comité.
+      const canDecide = ["comite", "comité"].includes(role);
       const canConsult = ["adm", "admin", "administrador", "coordinador", "aux", "auxiliar", "comite", "comité"].includes(role);
       // Reabrir un dictamen (COM-029) era del Super Administrador (retirado): ahora es del Coordinador.
       const isSuperAdmin = ["adm", "admin", "administrador", "coordinador"].includes(role);
@@ -452,8 +678,8 @@
           // Lo que falta por calificar sigue bloqueando aunque se reintente.
           if (ACCIONES_DE_DICTAMEN.includes(boton.dataset.decision)) boton.disabled = bloquear || Boolean(boton.dataset.bloqueoCalificacion);
         });
-        var comentario = $("#decisionComment");
-        if (comentario) comentario.disabled = bloquear;
+        // El comentario sigue disponible: cerrar el expediente (líder) y
+        // reabrir el dictamen (Coordinador) también lo exigen.
       }
 
       // Lleva la vista arriba, donde aparece el aviso del resultado.
@@ -596,6 +822,10 @@
         // expediente (o el líder global sin el SQL), aunque esté impedido
         // para evaluar. A los demás miembros no les aparecen estos botones.
         botones.push(...botonesDelLider(item, i, "data-firmar-acta"));
+        // El acta firmada la ven también el Coordinador y los demás miembros.
+        if (!esMiLiderazgo(item) && String(item.estado_acta || "").trim().toUpperCase() === "FIRMADA") {
+          botones.push('<button class="btn btn-secundario btn-sm" type="button" data-ver-acta="' + i + '">Ver acta firmada</button>');
+        }
         return '<div class="acciones-fila">' + botones.join("") + '</div>';
       }
 
@@ -649,64 +879,203 @@
         await Promise.all(tareas);
       }
 
-      // Líder del comité del expediente. El Coordinador lo elige entre quienes
-      // participaron en la evaluación (con el SQL de líder por expediente).
+      // Comité del expediente: el Coordinador elige sus miembros y, entre
+      // ellos, el líder. Cada expediente puede tener un comité distinto.
       function celdaLider(item, i) {
         const porExpediente = state.ultimaRespuesta && state.ultimaRespuesta.lider_por_expediente;
+        const miembros = Array.isArray(item.comite_miembros) ? item.comite_miembros : [];
         const nombre = item.lider
-          ? '<span class="decision-meta">' + escapeHtml(item.lider.nombre || "Líder asignado") + '</span>'
-          : (item.decision ? '<span class="comite-status pending">Sin líder</span>' : '<span class="comite-muted">--</span>');
-        const boton = isSuperAdmin && porExpediente && item.decision
-          ? '<button class="btn btn-secundario btn-sm" type="button" data-lider="' + i + '">' + (item.lider ? "Cambiar líder" : "Asignar líder") + "</button>"
+          ? '<span class="decision-meta"><strong>Líder:</strong> ' + escapeHtml(item.lider.nombre || "Líder asignado") + '</span>'
+          : '<span class="comite-status pending">Sin líder</span>';
+        const otros = miembros.filter((m) => !item.lider || String(m.id_usuario) !== String(item.lider.id_usuario));
+        const lista = otros.length
+          ? '<span class="decision-meta">Miembros: ' + escapeHtml(otros.map((m) => m.nombre).join(", ")) + '</span>'
+          : (miembros.length ? "" : '<span class="decision-meta">Sin comité asignado</span>');
+        const boton = isSuperAdmin && porExpediente !== false
+          ? '<button class="btn btn-secundario btn-sm" type="button" data-lider="' + i + '">' + (miembros.length ? "Ver o cambiar comité" : "Asignar comité") + "</button>"
           : "";
-        return nombre + boton;
+        return nombre + lista + boton;
+      }
+
+      // ---- Modal "Asignar comité del expediente" (mismo diseño y uso que el de Apelaciones) ----
+      const MIEMBROS_POR_PAGINA = 5;
+      const comiteModal = { elegibles: [], seleccionados: new Set(), lider: null, busqueda: "", pagina: 1, editable: false, guardando: false, competencias: new Map() };
+
+      const normalizarBusqueda = (valor) => String(valor || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("es");
+
+      function miembrosFiltrados() {
+        const busqueda = normalizarBusqueda(comiteModal.busqueda);
+        return comiteModal.elegibles.filter((m) => !busqueda ||
+          normalizarBusqueda(m.nombre).includes(busqueda) || normalizarBusqueda(m.correo).includes(busqueda));
+      }
+
+      function actualizarResumenComite() {
+        if (comiteModal.lider && !comiteModal.seleccionados.has(comiteModal.lider)) comiteModal.lider = null;
+        const lider = comiteModal.elegibles.find((m) => String(m.id_usuario) === comiteModal.lider);
+        $("#comiteResumen").textContent = comiteModal.seleccionados.size
+          ? comiteModal.seleccionados.size + " miembro(s) · " + (lider ? "líder: " + (lider.nombre || lider.correo) : "falta elegir el líder")
+          : "";
+        $("#liderGuardar").disabled = comiteModal.guardando || !comiteModal.editable || !comiteModal.seleccionados.size || !lider;
+      }
+
+      function pintarMiembrosComite() {
+        const contenedor = $("#comiteMiembros");
+        const lista = miembrosFiltrados();
+        const paginas = Math.ceil(lista.length / MIEMBROS_POR_PAGINA);
+        comiteModal.pagina = paginas ? Math.min(comiteModal.pagina, paginas) : 1;
+        const pagina = lista.length ? comiteModal.pagina : 0;
+        $("#estadoPaginacionMiembros").textContent = "Página " + pagina + " de " + paginas + " · " + lista.length + " miembros";
+        $("#paginaMiembrosAnterior").disabled = !lista.length || comiteModal.pagina <= 1;
+        $("#paginaMiembrosSiguiente").disabled = !lista.length || comiteModal.pagina >= paginas;
+        if (!lista.length) {
+          contenedor.innerHTML = '<div class="empty-state">' + (comiteModal.elegibles.length
+            ? "No se encontraron miembros que coincidan con la búsqueda."
+            : "No hay usuarios activos con rol Comité para asignar.") + "</div>";
+          actualizarResumenComite();
+          return;
+        }
+        const inicio = (comiteModal.pagina - 1) * MIEMBROS_POR_PAGINA;
+        contenedor.innerHTML = lista.slice(inicio, inicio + MIEMBROS_POR_PAGINA).map((m) => {
+          const id = String(m.id_usuario);
+          const nombre = m.nombre || m.correo || "Sin nombre";
+          const impedido = Boolean(m.impedido);
+          const seleccionado = !impedido && comiteModal.seleccionados.has(id);
+          const bloqueado = impedido || !comiteModal.editable;
+          const estados = [
+            impedido
+              ? '<span class="auditor-elegible-badge restriccion">' + escapeHtml(m.impedido) + " · No seleccionable</span>"
+              : '<span class="auditor-elegible-badge">Miembro activo del Comité</span>',
+            m.asignado ? '<span class="auditor-elegible-badge asignado">Ya asignado</span>' : "",
+            m.es_lider_actual ? '<span class="auditor-elegible-badge lider">Líder actual</span>' : ""
+          ].filter(Boolean).join("");
+          return '<article class="auditor-elegible' + (impedido ? " restringido" : "") + '">' +
+            '<input type="checkbox" data-miembro-id="' + escapeHtml(id) + '" aria-label="Seleccionar a ' + escapeHtml(nombre) + '"' +
+            (seleccionado ? " checked" : "") + (bloqueado ? " disabled" : "") + ">" +
+            '<div class="auditor-elegible-info"><strong>' + escapeHtml(nombre) + "</strong><small>" + escapeHtml(m.correo || "") + "</small>" +
+            '<div class="auditor-elegible-estados">' + estados + "</div></div>" +
+            '<label class="auditor-elegible-lider"><input type="radio" name="liderExpediente" data-lider-id="' + escapeHtml(id) + '"' +
+            (comiteModal.lider === id ? " checked" : "") + (seleccionado && comiteModal.editable ? "" : " disabled") + "> Líder</label>" +
+            '<button class="btn btn-secundario btn-sm secondary" type="button" data-ver-competencias="' + escapeHtml(id) + '">Ver competencias</button>' +
+            "</article>";
+        }).join("");
+        actualizarResumenComite();
       }
 
       async function abrirLider(item) {
         const id = item.id || item.expediente_id;
         state.liderExpediente = id;
+        Object.assign(comiteModal, { elegibles: [], seleccionados: new Set(), lider: null, busqueda: "", pagina: 1, editable: false, guardando: false });
+        $("#buscarMiembroComite").value = "";
         $("#liderContexto").textContent = (item.codigo || id) + " · " + (item.empresa || "Sin empresa");
-        $("#liderSelect").innerHTML = '<option value="">Cargando...</option>';
+        $("#comiteAviso").hidden = true;
+        $("#comiteResumen").textContent = "";
+        $("#liderGuardar").textContent = "Asignar comité";
+        $("#comiteMiembros").innerHTML = '<div class="empty-state">Cargando miembros elegibles...</div>';
+        $("#liderGuardar").disabled = true;
         $("#liderDialog").showModal();
         try {
-          const datos = await api("/comite/lider-expediente/" + encodeURIComponent(id));
-          const candidatos = (datos && datos.candidatos) || [];
-          $("#liderSinCandidatos").hidden = candidatos.length > 0;
-          $("#liderGuardar").disabled = !candidatos.length;
-          $("#liderSelect").innerHTML = '<option value="">Selecciona un miembro que participó</option>' +
-            candidatos.map((c) => '<option value="' + escapeHtml(c.id_usuario) + '">' + escapeHtml(c.nombre || c.correo) + (c.correo ? " · " + escapeHtml(c.correo) : "") + "</option>").join("");
-          if (datos && datos.lider) $("#liderSelect").value = datos.lider.id_usuario;
+          const datos = await api("/comite/comite-expediente/" + encodeURIComponent(id));
+          const liderId = datos && datos.lider ? String(datos.lider.id_usuario) : "";
+          comiteModal.editable = Boolean(datos && datos.editable);
+          comiteModal.elegibles = ((datos && datos.elegibles) || []).map((m) => Object.assign({}, m, { es_lider_actual: String(m.id_usuario) === liderId }));
+          comiteModal.seleccionados = new Set(comiteModal.elegibles.filter((m) => m.asignado && !m.impedido).map((m) => String(m.id_usuario)));
+          comiteModal.lider = comiteModal.seleccionados.has(liderId) ? liderId : null;
+          $("#comiteAviso").hidden = !(datos && datos.aviso);
+          $("#comiteAviso").textContent = (datos && datos.aviso) || "";
+          pintarMiembrosComite();
         } catch (error) {
-          $("#liderSelect").innerHTML = "";
-          $("#liderSinCandidatos").hidden = false;
-          $("#liderSinCandidatos").textContent = error.message;
+          $("#comiteMiembros").innerHTML = '<div class="empty-state">' + escapeHtml(error.message) + "</div>";
           $("#liderGuardar").disabled = true;
         }
       }
 
-      $("#liderCancelar").addEventListener("click", () => $("#liderDialog").close());
-      $("#liderForm").addEventListener("submit", async (evento) => {
-        evento.preventDefault();
-        const seleccion = $("#liderSelect");
-        if (!seleccion.value) return;
-        const nombre = seleccion.options[seleccion.selectedIndex].textContent;
-        if (!window.confirm("¿Asignar a " + nombre + " como líder del comité de este expediente? Firmará su acta y su certificado.")) return;
-        $("#liderGuardar").disabled = true;
+      async function verCompetenciasMiembro(idUsuario) {
+        const miembro = comiteModal.elegibles.find((m) => String(m.id_usuario) === String(idUsuario));
+        if (!miembro) return;
+        $("#competenciasMiembroNombre").textContent = miembro.nombre || miembro.correo || "Sin nombre";
+        const contenedor = $("#listaCompetenciasMiembro");
+        contenedor.innerHTML = '<div class="empty-state">Cargando competencias registradas...</div>';
+        $("#modalCompetenciasMiembro").showModal();
         try {
-          const respuesta = await api("/comite/lider-expediente", {
+          let competencias = comiteModal.competencias.get(String(idUsuario));
+          if (!competencias) {
+            const respuesta = await api("/competencias-auditor/usuario/" + encodeURIComponent(idUsuario));
+            competencias = (respuesta && respuesta.competencias) || [];
+            comiteModal.competencias.set(String(idUsuario), competencias);
+          }
+          const campo = (etiqueta, valor) => valor === null || valor === undefined || valor === "" ? "" : "<dt>" + escapeHtml(etiqueta) + "</dt><dd>" + escapeHtml(valor) + "</dd>";
+          contenedor.innerHTML = competencias.length
+            ? competencias.map((c) => '<article class="competencia-card"><h3>' + escapeHtml(c.tipo_competencia || "Competencia registrada") + "</h3><dl>" +
+                campo("Norma", [c.norma_nombre, c.norma_codigo, c.norma_version].filter(Boolean).join(" · ")) +
+                campo("Sector IAF", c.codigo_sector_iaf) + campo("Institución", c.titulo_institucion) + campo("Descripción", c.descripcion) +
+                campo("Vigencia", c.es_vigente == null ? null : c.es_vigente ? "Vigente" : "No vigente") + campo("Validación", c.estado_validacion) +
+                "</dl></article>").join("")
+            : '<div class="empty-state">Este miembro no tiene competencias registradas.</div>';
+        } catch (error) {
+          contenedor.innerHTML = '<div class="empty-state">' + escapeHtml(error.message) + "</div>";
+        }
+      }
+
+      async function guardarComiteExpediente() {
+        const miembros = Array.from(comiteModal.seleccionados);
+        const lider = comiteModal.elegibles.find((m) => String(m.id_usuario) === comiteModal.lider);
+        if (!miembros.length || !lider) return;
+        if (!window.confirm("¿Asignar el comité de este expediente con " + miembros.length + " miembro(s) y a " + (lider.nombre || lider.correo) +
+          " como líder? Solo el líder decidirá si se otorga la certificación y firmará.")) return;
+        comiteModal.guardando = true;
+        $("#liderGuardar").textContent = "Asignando...";
+        $("#liderCerrar").disabled = $("#liderCancelar").disabled = true;
+        actualizarResumenComite();
+        try {
+          const respuesta = await api("/comite/comite-expediente", {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ expediente_id: state.liderExpediente, id_usuario: seleccion.value })
+            body: JSON.stringify({ expediente_id: state.liderExpediente, miembros: miembros, id_lider: comiteModal.lider })
           });
           $("#liderDialog").close();
           await loadExpedientes();
-          showFeedback((respuesta && respuesta.mensaje) || "Líder asignado.", "success");
+          showFeedback((respuesta && respuesta.mensaje) || "Comité asignado.", "success");
         } catch (error) {
           showFeedback(error.message, "error");
+          $("#comiteAviso").hidden = false;
+          $("#comiteAviso").textContent = error.message;
         } finally {
-          $("#liderGuardar").disabled = false;
+          comiteModal.guardando = false;
+          $("#liderGuardar").textContent = "Asignar comité";
+          $("#liderCerrar").disabled = $("#liderCancelar").disabled = false;
+          actualizarResumenComite();
+        }
+      }
+
+      $("#comiteMiembros").addEventListener("change", (evento) => {
+        const casilla = evento.target.closest('input[type="checkbox"][data-miembro-id]');
+        if (casilla && !casilla.disabled) {
+          if (casilla.checked) comiteModal.seleccionados.add(casilla.dataset.miembroId);
+          else comiteModal.seleccionados.delete(casilla.dataset.miembroId);
+          return pintarMiembrosComite();
+        }
+        const radio = evento.target.closest('input[type="radio"][data-lider-id]');
+        if (radio && !radio.disabled) {
+          comiteModal.lider = radio.dataset.liderId;
+          actualizarResumenComite();
         }
       });
+      $("#comiteMiembros").addEventListener("click", (evento) => {
+        const boton = evento.target.closest("[data-ver-competencias]");
+        if (boton) verCompetenciasMiembro(boton.dataset.verCompetencias);
+      });
+      $("#buscarMiembroComite").addEventListener("input", (evento) => {
+        comiteModal.busqueda = evento.target.value;
+        comiteModal.pagina = 1;
+        pintarMiembrosComite();
+      });
+      $("#paginaMiembrosAnterior").addEventListener("click", () => { if (comiteModal.pagina > 1) { comiteModal.pagina -= 1; pintarMiembrosComite(); } });
+      $("#paginaMiembrosSiguiente").addEventListener("click", () => { comiteModal.pagina += 1; pintarMiembrosComite(); });
+      $("#liderCerrar").addEventListener("click", () => $("#liderDialog").close());
+      $("#liderCancelar").addEventListener("click", () => $("#liderDialog").close());
+      $("#liderDialog").addEventListener("cancel", (evento) => { if (comiteModal.guardando) evento.preventDefault(); });
+      $("#liderGuardar").addEventListener("click", guardarComiteExpediente);
+      $("#competenciasMiembroCerrar").addEventListener("click", () => $("#modalCompetenciasMiembro").close());
 
       function renderAvisoLider(datos) {
         const aviso = $("#avisoLider");
@@ -785,12 +1154,7 @@
           return descargarActa(fila.id || fila.expediente_id, fila.codigo);
         }
         const firmarActa = evento.target.closest("[data-firmar-acta]");
-        if (firmarActa) {
-          state.selectedId = firmarActa.dataset.firmarActa;
-          $("#actaSignPassword").value = "";
-          $("#actaSignDialog").showModal();
-          $("#actaSignPassword").focus();
-        }
+        if (firmarActa) abrirFirmaActa(firmarActa.dataset.firmarActa);
       });
       $("#expedientesPager").addEventListener("click", (evento) => {
         const boton = evento.target.closest("[data-pagina]");
@@ -844,11 +1208,46 @@
         const improvementItems = nonconformities && nonconformities.oportunidades_mejora || [];
         const observationItems = observations && observations.observaciones || [];
         const reportData = report && report.informe || {};
-        const decisionActions = canDecide ? '<div class="comite-decision-actions">' +
-          '<button class="comite-button secondary btn btn-secundario" data-decision="/comite/decision-borrador">Guardar borrador</button>' +
-          '<button class="comite-button danger btn btn-peligro" data-decision="/comite/rechazar">Rechazar</button>' +
-          '<button class="comite-button primary btn btn-primario" data-decision="/comite/aprobar">Aprobar otorgamiento</button>' +
-          '</div><p id="decisionBloqueo" class="decision-bloqueo" role="status" hidden></p>' : '<p class="comite-readonly-note">Tu rol tiene permisos de consulta. Las acciones de decisión están restringidas.</p>';
+        // Solo el líder del comité de ESTE expediente decide si se otorga o no
+        // la certificación (dos opciones claras + confirmación); los demás
+        // miembros registran su evaluación; el Coordinador solo consulta.
+        const nombreLider = liderActa && liderActa.nombre ? " (" + escapeHtml(liderActa.nombre) + ")" : "";
+        const estadoMayus = String(expediente.estado || "").toUpperCase();
+        const fueOtorgada = ["APROBADO", "APROBADA"].includes(estadoMayus);
+        const bannerDictamen = hasFinalDecision
+          ? '<div class="dictamen-banner ' + (fueOtorgada ? "aprobado" : "rechazado") + '" role="status">' +
+            '<span class="decision-icono" aria-hidden="true">' + (fueOtorgada ? "✓" : "✕") + '</span>' +
+            '<span>Dictamen: ' + (fueOtorgada ? "certificación otorgada" : "certificación no otorgada") + '.</span></div>'
+          : "";
+        let notaRol = "";
+        if (!canDecide) {
+          notaRol = 'Como Coordinador solo consulta el expediente y los documentos del auditor y arma el comité. La decisión y las firmas son del líder del comité' + nombreLider + '.';
+        } else if (!esLiderActa && !hasFinalDecision) {
+          notaRol = liderActa
+            ? 'Solo el líder del comité' + nombreLider + ' decide si se otorga la certificación. Usted puede registrar su evaluación abajo.'
+            : 'El Coordinador aún no asigna el líder del comité de este expediente: nadie puede decidir todavía.';
+        }
+        const opcionesDecision = canDecide && esLiderActa && !hasFinalDecision
+          ? '<fieldset class="decision-opciones"><legend>¿Cuál es la decisión del comité?</legend>' +
+            '<button type="button" class="decision-opcion otorgar" data-decision="/comite/aprobar">' +
+            '<span class="decision-icono" aria-hidden="true">✓</span><span class="decision-texto"><strong>Otorgar la certificación</strong>' +
+            '<small>La empresa cumple los requisitos. Se crea el certificado para que usted lo firme.</small></span></button>' +
+            '<button type="button" class="decision-opcion no-otorgar" data-decision="/comite/rechazar">' +
+            '<span class="decision-icono" aria-hidden="true">✕</span><span class="decision-texto"><strong>No otorgar la certificación</strong>' +
+            '<small>La empresa no cumple. Se le notifica y podrá presentar una apelación.</small></span></button>' +
+            '</fieldset><p id="decisionBloqueo" class="decision-bloqueo" role="status" hidden></p>'
+          : '';
+        const aportes = canDecide
+          ? '<div class="aporte-caja"><label for="aporteTipo">Registrar en la evaluación</label><div class="aporte-fila">' +
+            '<select id="aporteTipo">' +
+            (hasFinalDecision ? '' : '<option value="/comite/decision-borrador">Borrador de la decisión</option>') +
+            '<option value="/comite/comentarios-debate">Comentario al debate</option>' +
+            '<option value="/comite/observaciones-acta">Observación para el acta</option>' +
+            '<option value="/comite/restricciones-alcance">Restricción de alcance</option>' +
+            '<option value="/comite/solicitar-info-adicional">Solicitud de información</option>' +
+            '</select><button type="button" class="comite-button secondary btn btn-secundario" id="aporteRegistrar">Registrar</button></div>' +
+            '<small class="comite-muted">Usa el texto del campo de arriba. No fija la decisión: queda en el historial y en el acta.</small></div>'
+          : '';
 
         // Detalle organizado en pestañas: antes eran 7 secciones y ~15 botones
         // seguidos, con códigos internos (COM-0xx) y consultas que no
@@ -889,27 +1288,37 @@
           '</div>';
 
         const estadoActa = acta ? "Acta versión " + acta.version + ": " + (acta.estado === "FIRMADA" ? "firmada" : acta.estado === "GENERADA" ? "generada, falta la firma" : acta.estado.toLowerCase()) : "Todavía no se ha generado el acta definitiva.";
+        const etiquetaComentario = !canDecide
+          ? "Motivo para reabrir el dictamen"
+          : esLiderActa && !hasFinalDecision
+            ? "Fundamento de la decisión (lo verá la empresa)"
+            : "Comentario";
         const dictamen = '<div class="detalle-seccion" data-seccion="dictamen" hidden>' +
           '<div class="comite-detail-section"><h4>Dictamen del comité</h4>' +
-          '<label for="decisionComment">Comentario (obligatorio para cualquier acción)</label>' +
-          '<textarea id="decisionComment" rows="3" placeholder="Justificación u observaciones del comité"></textarea>' +
-          decisionActions +
-          (canDecide ? '<details class="detalle-mas"><summary>Más acciones</summary><div class="detalle-botones">' +
-            '<button class="comite-button secondary btn btn-secundario btn-sm" data-decision="/comite/solicitar-info-adicional">Solicitar información</button>' +
-            '<button class="comite-button secondary btn btn-secundario btn-sm" data-decision="/comite/observaciones-acta">Agregar observación al acta</button>' +
-            '<button class="comite-button secondary btn btn-secundario btn-sm" data-decision="/comite/restricciones-alcance">Registrar restricción de alcance</button>' +
-            '<button class="comite-button secondary btn btn-secundario btn-sm" data-decision="/comite/comentarios-debate">Comentar debate</button>' +
-            '<button class="comite-button secondary btn btn-secundario btn-sm" data-decision="/comite/decisiones">Registrar decisión</button>' +
-            '</div></details>' : '') +
+          bannerDictamen +
+          (notaRol ? '<p class="dictamen-nota">' + notaRol + '</p>' : '') +
+          (canDecide || isSuperAdmin
+            ? '<div class="dictamen-campo"><label for="decisionComment">' + etiquetaComentario + '</label>' +
+              '<textarea id="decisionComment" rows="4" placeholder="' + (canDecide ? "Escriba la justificación con claridad" : "Explique por qué se reabre") + '"></textarea>' +
+              '<small class="comite-muted">Obligatorio para cualquier acción.</small></div>'
+            : '') +
+          opcionesDecision +
+          aportes +
           '</div>' +
-          (canDecide ? '<div class="comite-detail-section"><h4>Acta</h4><p class="comite-muted">' + escapeHtml(estadoActa) + '</p><div class="detalle-botones">' +
-            (esLiderActa
-              ? '<button class="comite-button secondary btn btn-secundario btn-sm" data-decision="/comite/acta-definitiva" data-requires-final ' + (hasFinalDecision ? "" : "disabled") + '>Generar acta definitiva</button>' +
-                '<button class="comite-button secondary btn btn-secundario btn-sm" data-decision="/comite/firmar-acta" ' + (actaGenerada && actaStatus.puede_firmar ? "" : "disabled") + '>Firmar acta</button>'
-              : '<p class="comite-muted">El acta la genera y la firma el líder del comité de este expediente' + (liderActa && liderActa.nombre ? " (" + escapeHtml(liderActa.nombre) + ")" : "") + '.</p>') +
-            '<button class="comite-button danger btn btn-peligro btn-sm" data-decision="/comite/cerrar-expediente" data-requires-acta-signed ' + (actaFirmada ? "" : "disabled") + '>Cerrar expediente</button>' +
+          '<div class="comite-detail-section"><h4>Acta</h4><p class="comite-muted">' + escapeHtml(estadoActa) + '</p><div class="detalle-botones">' +
+            (actaFirmada ? '<button class="comite-button secondary btn btn-secundario btn-sm" data-resource="/comite/acta-firmada/' + escapeHtml(id) + '">Descargar acta firmada</button>' : '') +
+            // Solo el paso que toca: generar → firmar → (descargar y) cerrar.
+            (esLiderActa && hasFinalDecision
+              ? (actaFirmada
+                  ? '<button class="comite-button danger btn btn-peligro btn-sm" data-decision="/comite/cerrar-expediente" data-requires-acta-signed>Cerrar expediente</button>'
+                  : actaGenerada
+                    ? '<button class="comite-button primary btn btn-primario btn-sm" data-decision="/comite/firmar-acta" ' + (actaStatus.puede_firmar ? "" : "disabled") + '>Firmar acta</button>'
+                    : '<button class="comite-button primary btn btn-primario btn-sm" data-decision="/comite/acta-definitiva" data-requires-final>Generar acta definitiva</button>')
+              : (actaFirmada ? '' : '<p class="comite-muted">' + (esLiderActa
+                  ? 'Después de decidir, aquí genera y firma el acta (se otorgue o no la certificación).'
+                  : 'El acta (se otorgue o no la certificación) la genera y la firma el líder del comité de este expediente' + nombreLider + '.') + '</p>')) +
             (isSuperAdmin ? '<button class="comite-button danger btn btn-peligro btn-sm" data-decision="/comite/reabrir-dictamen">Reabrir dictamen</button>' : '') +
-            '</div></div>' : '') +
+            '</div></div>' +
           '</div>';
 
         $("#detailPanel").innerHTML =
@@ -926,6 +1335,8 @@
         }));
         $("#volverCola").addEventListener("click", cerrarDetalle);
         $("#detailPanel").querySelectorAll("[data-decision]").forEach((button) => button.addEventListener("click", () => submitDecision(button.dataset.decision)));
+        const aporte = $("#aporteRegistrar");
+        if (aporte) aporte.addEventListener("click", () => submitDecision($("#aporteTipo").value));
         if (hasFinalDecision) bloquearAccionesDeDictamen(true);
         cargarCalificacionesAuditores(id, hasFinalDecision);
         $("#detailPanel").querySelectorAll("[data-resource]").forEach((button) => button.addEventListener("click", () => loadResource(button.dataset.resource)));
@@ -961,7 +1372,8 @@
       async function cargarCalificacionesAuditores(id, yaDecidido) {
         const caja = document.getElementById("calificacionesAuditores");
         if (!caja) return;
-        if (!canDecide) { caja.remove(); return; }
+        // El Coordinador también ve la evaluación que hizo el auditor (solo lectura).
+        if (!canDecide && !isSuperAdmin) { caja.remove(); return; }
         const titulo = "<h4>Evaluación del auditor de cada visita</h4>";
         try {
           const datos = await api("/calificacion-visitas/expediente/" + encodeURIComponent(id));
@@ -1131,20 +1543,45 @@
         }
       }
 
+      // Diálogo de confirmación de la decisión del líder (otorgar o no).
+      function confirmarDecision(path, comentario) {
+        return new Promise((resolve) => {
+          const dialogo = $("#confirmarDecisionDialog");
+          const otorgar = path === "/comite/aprobar";
+          dialogo.classList.toggle("otorgar", otorgar);
+          dialogo.classList.toggle("no-otorgar", !otorgar);
+          $("#confirmarDecisionTitulo").textContent = otorgar ? "¿Otorgar la certificación?" : "¿No otorgar la certificación?";
+          $("#confirmarDecisionTexto").textContent = otorgar
+            ? "La decisión es definitiva: se crea el certificado y después usted genera y firma el acta y firma el certificado."
+            : "La decisión es definitiva: después usted genera y firma el acta. La empresa recibe la decisión y podrá apelar.";
+          $("#confirmarDecisionComentario").textContent = comentario;
+          const si = $("#confirmarDecisionSi");
+          si.textContent = otorgar ? "Sí, otorgar la certificación" : "Sí, no otorgar";
+          si.className = "comite-button btn " + (otorgar ? "primary btn-primario" : "danger btn-peligro");
+          const terminar = (valor) => {
+            if (dialogo.open) dialogo.close();
+            resolve(valor);
+          };
+          si.onclick = () => terminar(true);
+          $("#confirmarDecisionNo").onclick = () => terminar(false);
+          dialogo.oncancel = () => resolve(false);
+          dialogo.showModal();
+          $("#confirmarDecisionNo").focus();
+        });
+      }
+
       async function submitDecision(path) {
         if (!state.selectedId) return;
-        if (path === "/comite/firmar-acta") {
-          $("#actaSignPassword").value = "";
-          $("#actaSignDialog").showModal();
-          $("#actaSignPassword").focus();
-          return;
-        }
-        const comment = $("#decisionComment").value.trim();
+        if (path === "/comite/firmar-acta") return abrirFirmaActa(state.selectedId);
+        // El acta toma el fundamento de la decisión: generarla no exige escribir otra vez.
+        const comment = $("#decisionComment").value.trim() ||
+          (path === "/comite/acta-definitiva" ? "Acta definitiva generada por el líder del comité." : "");
         if (!comment) {
           showFeedback("Escribe un comentario antes de registrar la decisión.", "error");
           $("#decisionComment").focus();
           return;
         }
+        if ((path === "/comite/aprobar" || path === "/comite/rechazar") && !(await confirmarDecision(path, comment))) return;
         var esDictamen = ACCIONES_DE_DICTAMEN.includes(path);
         if (esDictamen) bloquearAccionesDeDictamen(true);   // evita un doble envio
         try {
@@ -1221,6 +1658,24 @@
         bloque.scrollIntoView({ block: "nearest" });
       }
 
+      const ICONO_PLUMA_JS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+
+      // Estado de los pasos del bloque de firma: "hecho", "actual" o "fallo".
+      function pasoFirma(id, estadoPaso) {
+        const paso = document.getElementById(id);
+        if (!paso) return;
+        paso.classList.remove("hecho", "actual", "fallo");
+        if (estadoPaso) paso.classList.add(estadoPaso);
+      }
+
+      // El botón de firma del bloque cambia su texto sin perder el ícono.
+      function textoBotonFirma(texto, cargando) {
+        const boton = $("#firmaTrasDictamenBoton");
+        if (!boton) return;
+        boton.querySelector(".btn-firmar-texto").textContent = texto;
+        boton.classList.toggle("cargando", Boolean(cargando));
+      }
+
       function pintarFirmaTrasDictamen(titulo) {
         $("#detailPanel").querySelectorAll("[data-pestana]").forEach((b) => b.classList.toggle("activa", b.dataset.pestana === "dictamen"));
         $("#detailPanel").querySelectorAll(".detalle-seccion").forEach((s) => { s.hidden = s.dataset.seccion !== "dictamen"; });
@@ -1228,17 +1683,23 @@
         const previo = $("#firmaTrasDictamen");
         if (previo) previo.remove();
         seccion.insertAdjacentHTML("afterbegin",
-          '<form id="firmaTrasDictamen" class="firma-config firma-tras-dictamen" aria-labelledby="firmaTrasDictamenTitulo">' +
-          '<strong id="firmaTrasDictamenTitulo">' + escapeHtml(titulo) + ' Usted es el líder del comité de este expediente: firme el acta ahora.</strong>' +
+          '<form id="firmaTrasDictamen" class="firma-tras-dictamen tarjeta-firma" aria-labelledby="firmaTrasDictamenTitulo">' +
+          '<div class="firma-cabecera"><span class="firma-sello">' + ICONO_PLUMA_JS + '</span><div>' +
+          '<h4 id="firmaTrasDictamenTitulo">' + escapeHtml(titulo) + '</h4>' +
+          '<p>Usted es el líder del comité de este expediente: firme el acta para que la decisión quede oficial.</p></div></div>' +
+          '<ol class="firma-pasos" aria-label="Pasos para cerrar la decisión">' +
+          '<li class="hecho">Decisión registrada</li><li id="pasoActa" class="actual">Acta generada</li><li id="pasoFirma">Firma del líder</li></ol>' +
           '<p id="firmaTrasDictamenEstado" class="comite-muted" role="status" aria-live="polite">Preparando el acta...</p>' +
           '<p id="firmaTrasDictamenSinClave" class="firma-tras-aviso" hidden>Antes de firmar debe crear su contraseña de firma en ' +
           '<button type="button" class="firma-tras-enlace" id="firmaTrasDictamenIrFirmas">Pendientes de firma</button>.</p>' +
-          '<div class="firma-tras-campos">' +
+          '<div class="firma-tras-campos firma-campo">' +
           '<label for="firmaTrasDictamenClave">Contraseña de firma</label>' +
-          '<div class="firma-fila"><input id="firmaTrasDictamenClave" type="password" autocomplete="off" required disabled>' +
-          '<button id="firmaTrasDictamenBoton" class="comite-button primary btn btn-primario" type="submit" disabled>Firmar acta</button></div>' +
+          '<div class="firma-fila-envio"><div class="firma-clave"><input id="firmaTrasDictamenClave" type="password" autocomplete="off" required disabled placeholder="Escriba su contraseña de firma">' +
+          '<button type="button" data-mostrar-clave="firmaTrasDictamenClave" aria-pressed="false">Mostrar</button></div>' +
+          '<button id="firmaTrasDictamenBoton" class="comite-button primary btn btn-primario btn-firmar" type="submit" disabled>' + ICONO_PLUMA_JS + '<span class="firma-girando" aria-hidden="true"></span><span class="btn-firmar-texto">Firmar acta</span></button></div>' +
+          '<small class="firma-ayuda">Es la contraseña de firma, distinta a la de inicio de sesión. El PDF queda sellado y ya no se puede modificar.</small>' +
           '</div>' +
-          '<p id="firmaTrasDictamenError" class="firma-tras-error" role="alert"></p>' +
+          '<p id="firmaTrasDictamenError" class="firma-error" role="alert"></p>' +
           '<div id="firmaTrasDictamenListo" class="detalle-botones" hidden></div>' +
           '</form>');
         const bloque = $("#firmaTrasDictamen");
@@ -1269,23 +1730,29 @@
           } catch (fallo) {
             estadoTexto.textContent = "No se pudo generar el acta.";
             error.textContent = fallo.message;
-            boton.textContent = "Reintentar generar el acta";
+            pasoFirma("pasoActa", "fallo");
+            textoBotonFirma("Reintentar generar el acta");
             boton.disabled = false;
             return;
           }
         } else if (String(acta.estado).toUpperCase() === "FIRMADA") {
           estadoTexto.textContent = "El acta ya está firmada.";
+          pasoFirma("pasoActa", "hecho");
+          pasoFirma("pasoFirma", "hecho");
+          $("#firmaTrasDictamen").classList.add("firma-tras-ok");
           $("#firmaTrasDictamen .firma-tras-campos").hidden = true;
           return;
         }
         datos.actaLista = true;
-        boton.textContent = "Firmar acta";
+        pasoFirma("pasoActa", "hecho");
+        pasoFirma("pasoFirma", "actual");
+        textoBotonFirma("Firmar acta");
         let configurada = firmaConfigurada;
         try {
           const estadoFirma = await api("/certificados/firma/estado");
           configurada = firmaConfigurada = Boolean(estadoFirma && estadoFirma.configurada);
         } catch (_) { /* se valida al firmar */ }
-        estadoTexto.textContent = "Acta generada: queda pendiente de su firma.";
+        estadoTexto.textContent = "El acta ya está lista. Escriba su contraseña de firma para firmarla.";
         $("#firmaTrasDictamenSinClave").hidden = configurada;
         campo.disabled = !configurada;
         boton.disabled = !configurada;
@@ -1301,7 +1768,13 @@
         const campo = $("#firmaTrasDictamenClave");
         const error = $("#firmaTrasDictamenError");
         error.textContent = "";
+        if (!campo.value) {
+          error.textContent = "Escriba su contraseña de firma.";
+          campo.focus();
+          return;
+        }
         boton.disabled = true;
+        textoBotonFirma("Firmando...", true);
         try {
           const resultado = await api("/comite/firmar-acta", {
             method: "POST",
@@ -1311,7 +1784,8 @@
           campo.value = "";
           $("#firmaTrasDictamen .firma-tras-campos").hidden = true;
           $("#firmaTrasDictamen").classList.add("firma-tras-ok");
-          $("#firmaTrasDictamenEstado").textContent = (resultado && resultado.mensaje) || "Acta firmada digitalmente.";
+          pasoFirma("pasoFirma", "hecho");
+          $("#firmaTrasDictamenEstado").textContent = "Acta firmada digitalmente. La decisión ya es oficial y la empresa puede verla en su portal.";
           await refrescarTrasActa();
           // Al aprobar se crea el borrador del certificado: acceso directo a su firma.
           let certificado = null;
@@ -1336,6 +1810,7 @@
         } catch (fallo) {
           error.textContent = fallo.message;
           boton.disabled = false;
+          textoBotonFirma("Firmar acta");
           campo.value = "";
           campo.focus();
         }
@@ -1432,7 +1907,8 @@
       // lista muestra pendientes y decididos según el filtro de estado.
       const VISTAS_COMITE = {
         expedientes: ["Expedientes", "Pendientes y decididos en una sola lista: el filtro de estado decide qué ves. Evalúa, consulta el dictamen o firma desde cada fila."],
-        firmas: ["Pendientes de firma", "Actas por generar o firmar y certificados que esperan la firma del líder del Comité."]
+        firmas: ["Pendientes de firma", "Actas por generar o firmar y certificados que esperan la firma del líder del Comité."],
+        actas: ["Actas del comité", "Actas de los dictámenes y de las apelaciones de los expedientes que le corresponden."]
       };
 
       function showView(viewName) {
@@ -1457,7 +1933,111 @@
         $("#viewTitle").textContent = VISTAS_COMITE[viewName][0];
         $("#viewDescription").textContent = VISTAS_COMITE[viewName][1];
         if (viewName === "firmas") loadFirmas();
+        if (viewName === "actas") loadActas();
       }
+
+      // ---------------- Actas del comité (Coordinador y miembros) ----------------
+      const ESTADO_ACTA = { FIRMADA: ["firmada", "Firmada"], GENERADA: ["generada", "Pendiente de firma"], ANULADA: ["anulada", "Anulada"] };
+      state.actas = [];
+      state.actasApelacion = [];
+
+      async function loadActas() {
+        $("#actasContenido").innerHTML = '<div class="comite-loading">Cargando actas...</div>';
+        $("#actasApelacion").innerHTML = "";
+        try {
+          const datos = await api("/comite/actas");
+          state.actas = (datos && datos.actas) || [];
+          state.actasApelacion = (datos && datos.actas_apelacion) || [];
+          renderActas();
+        } catch (error) {
+          $("#actasContenido").innerHTML = '<div class="comite-table-empty">' + escapeHtml(error.message) + '</div>';
+          $("#actasApelacion").innerHTML = "";
+        }
+      }
+
+      // Filtros de la vista (buscador y estado); los índices de los botones
+      // apuntan a estas listas ya filtradas.
+      function coincideActa(valores) {
+        const texto = $("#actasBuscar").value.trim().toLowerCase();
+        return !texto || valores.some((v) => String(v || "").toLowerCase().includes(texto));
+      }
+
+      function actasVisibles() {
+        const estadoFiltro = $("#actasEstado").value;
+        return state.actas.filter((a) => (!estadoFiltro || a.estado === estadoFiltro) && coincideActa([a.codigo, a.empresa, a.nit]));
+      }
+
+      function actasApelacionVisibles() {
+        const estadoFiltro = $("#actasEstado").value;
+        // Las actas de apelación siempre están firmadas.
+        return state.actasApelacion.filter((a) => (!estadoFiltro || estadoFiltro === "FIRMADA") && coincideActa([a.codigo, a.empresa, a.radicado]));
+      }
+
+      function renderActas() {
+        const actas = actasVisibles();
+        $("#actasContenido").innerHTML = actas.length
+          ? '<div class="comite-table-wrap"><table><thead><tr><th>Expediente</th><th>Empresa</th><th>Dictamen</th><th>Acta</th><th>Firma</th><th>Acción</th></tr></thead><tbody>' +
+            actas.map((a, i) => {
+              const est = ESTADO_ACTA[a.estado] || ["anulada", a.estado || "-"];
+              const dictamen = a.dictamen ? '<span class="comite-status ' + statusClass(a.dictamen) + '">' + escapeHtml(a.dictamen === "Aprobado" ? "Otorgada" : a.dictamen === "Rechazado" ? "No otorgada" : a.dictamen) + '</span>' : '<span class="comite-muted">--</span>';
+              return '<tr><td><strong>' + escapeHtml(a.codigo) + '</strong><span class="decision-meta">Versión ' + escapeHtml(a.version) + (a.norma ? " · " + escapeHtml(a.norma) : "") + '</span></td>' +
+                '<td>' + escapeHtml(a.empresa || "Sin empresa") + (a.nit ? '<span class="decision-meta">NIT ' + escapeHtml(a.nit) + '</span>' : '') + '</td>' +
+                '<td>' + dictamen + '</td>' +
+                '<td><span class="acta-estado ' + est[0] + '">' + escapeHtml(est[1]) + '</span><span class="decision-meta">Generada ' + escapeHtml(fechaLegible(a.fecha_generacion)) + '</span></td>' +
+                '<td>' + (a.fecha_firma
+                  ? escapeHtml(a.firmante || "Líder del comité") + '<span class="decision-meta">' + escapeHtml(fechaLegible(a.fecha_firma)) + '</span>'
+                  : '<span class="comite-muted">Falta la firma' + (a.lider_nombre ? " de " + escapeHtml(a.lider_nombre) : "") + '</span>') + '</td>' +
+                '<td>' + (a.descargable ? '<button class="btn btn-secundario btn-sm" type="button" data-acta-pdf="' + i + '">Descargar PDF</button>' : '<span class="comite-muted">--</span>') + '</td></tr>';
+            }).join("") + '</tbody></table></div>'
+          : '<div class="comite-table-empty">' + (state.actas.length ? "Ninguna acta coincide con el filtro." : "Todavía no hay actas del comité para mostrar.") + '</div>';
+        const apel = actasApelacionVisibles();
+        $("#actasApelacion").innerHTML = apel.length
+          ? '<div class="comite-table-wrap"><table><thead><tr><th>Apelación</th><th>Empresa</th><th>Decisión</th><th>Firma</th><th>Acción</th></tr></thead><tbody>' +
+            apel.map((a, i) => '<tr><td><strong>' + escapeHtml(a.radicado || "Apelación") + '</strong><span class="decision-meta">Expediente ' + escapeHtml(a.codigo) + '</span></td>' +
+              '<td>' + escapeHtml(a.empresa || "Sin empresa") + '</td>' +
+              '<td><span class="comite-status ' + (a.decision === "APROBADA" ? "approved" : "rejected") + '">' + (a.decision === "APROBADA" ? "Aprobada" : "No aprobada") + '</span></td>' +
+              '<td>' + escapeHtml(a.firmante || "Líder") + '<span class="decision-meta">' + escapeHtml(fechaLegible(a.fecha_firma)) + '</span></td>' +
+              '<td><button class="btn btn-secundario btn-sm" type="button" data-acta-apelacion="' + i + '">Descargar PDF</button></td></tr>').join("") +
+            '</tbody></table></div>'
+          : '<div class="comite-table-empty">No hay actas de apelaciones para mostrar.</div>';
+      }
+
+      async function descargarPdf(ruta, nombre) {
+        try {
+          const respuesta = await fetch(ruta, { headers: { Authorization: "Bearer " + token } });
+          if (respuesta.status === 401) { localStorage.clear(); window.location.href = "/login"; return; }
+          if (!respuesta.ok) {
+            const cuerpo = await respuesta.json().catch(() => null);
+            throw new Error((cuerpo && typeof cuerpo.detail === "string") ? cuerpo.detail : "No se pudo descargar el acta.");
+          }
+          const url = URL.createObjectURL(await respuesta.blob());
+          const enlace = document.createElement("a");
+          enlace.href = url;
+          enlace.download = nombre;
+          document.body.appendChild(enlace);
+          enlace.click();
+          enlace.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (error) {
+          showFeedback(error.message, "error");
+        }
+      }
+
+      $("#actasActualizar").addEventListener("click", loadActas);
+      $("#actasBuscar").addEventListener("input", renderActas);
+      $("#actasEstado").addEventListener("change", renderActas);
+      $("#actasContenido").addEventListener("click", (evento) => {
+        const boton = evento.target.closest("[data-acta-pdf]");
+        if (!boton) return;
+        const acta = actasVisibles()[Number(boton.dataset.actaPdf)];
+        if (acta) descargarPdf("/comite/actas/" + encodeURIComponent(acta.id_acta) + "/pdf", "acta-" + acta.codigo + "-v" + acta.version + ".pdf");
+      });
+      $("#actasApelacion").addEventListener("click", (evento) => {
+        const boton = evento.target.closest("[data-acta-apelacion]");
+        if (!boton) return;
+        const acta = actasApelacionVisibles()[Number(boton.dataset.actaApelacion)];
+        if (acta) descargarPdf("/api/apelaciones/" + encodeURIComponent(acta.id_apelacion) + "/acta", "acta-apelacion-" + (acta.radicado || "") + ".pdf");
+      });
 
       // ---------------- Líder del Comité: firma de certificados ----------------
       let firmaConfigurada = false;
@@ -1635,12 +2215,7 @@
         const certificado = evento.target.closest("[data-firmar-cert]");
         if (certificado) return abrirFirmaCertificado(actas[Number(certificado.dataset.firmarCert)]);
         const firmar = evento.target.closest("[data-firmar-acta-lider]");
-        if (firmar) {
-          state.selectedId = firmar.dataset.firmarActaLider;
-          $("#actaSignPassword").value = "";
-          $("#actaSignDialog").showModal();
-          $("#actaSignPassword").focus();
-        }
+        if (firmar) abrirFirmaActa(firmar.dataset.firmarActaLider, actas.find((x) => String(x.id || x.expediente_id) === String(firmar.dataset.firmarActaLider)));
       });
 
       // Un solo punto de firma de certificados: lo usan la vista "Pendientes
@@ -1791,10 +2366,56 @@
       }
       $("#exportButton").addEventListener("click", exportarDecisiones);
       $("#exportPdfButton").addEventListener("click", exportarDecisiones);
+      // Diálogo de firma: un solo punto para abrirlo (fila, detalle y Pendientes de firma).
+      function abrirFirmaActa(idExpediente, fila) {
+        state.selectedId = idExpediente;
+        const item = fila || (state.expedientes || []).find((x) => String(x.id || x.expediente_id) === String(idExpediente)) ||
+          (state.actasLider || []).find((x) => String(x.id || x.expediente_id) === String(idExpediente)) || {};
+        const codigo = item.codigo || item.codigo_expediente || "";
+        $("#actaSignDocumento").textContent = "Acta definitiva" + (codigo ? " · Expediente " + codigo : "");
+        $("#actaSignEmpresa").textContent = [item.empresa, item.norma].filter(Boolean).join(" · ") || "Expediente del comité";
+        const decision = item.decision || (item.accion === "aprobar" ? "Aprobada" : item.accion === "rechazar" ? "Rechazada" : "");
+        $("#actaSignDictamen").innerHTML = decision
+          ? '<span class="comite-status ' + statusClass(decision) + '">' + (/aprob/i.test(decision) ? "Certificación otorgada" : "Certificación no otorgada") + "</span>"
+          : "";
+        $("#actaSignPassword").value = "";
+        $("#actaSignPassword").type = "password";
+        const mostrar = document.querySelector('[data-mostrar-clave="actaSignPassword"]');
+        mostrar.textContent = "Mostrar";
+        mostrar.setAttribute("aria-pressed", "false");
+        $("#actaSignError").textContent = "";
+        $("#confirmActaSign").disabled = false;
+        $("#confirmActaSign").classList.remove("cargando");
+        $("#confirmActaSign .btn-firmar-texto").textContent = "Firmar acta";
+        $("#actaSignDialog").showModal();
+        $("#actaSignPassword").focus();
+      }
+
+      // "Mostrar / Ocultar" de las contraseñas de firma.
+      document.addEventListener("click", (evento) => {
+        const boton = evento.target.closest("[data-mostrar-clave]");
+        if (!boton) return;
+        const campo = document.getElementById(boton.dataset.mostrarClave);
+        if (!campo) return;
+        const visible = campo.type === "password";
+        campo.type = visible ? "text" : "password";
+        boton.textContent = visible ? "Ocultar" : "Mostrar";
+        boton.setAttribute("aria-pressed", String(visible));
+        campo.focus();
+      });
+
       $("#actaSignForm").addEventListener("submit", async (event) => {
         event.preventDefault();
         const button = $("#confirmActaSign");
+        if (!$("#actaSignPassword").value) {
+          $("#actaSignError").textContent = "Escriba su contraseña de firma.";
+          $("#actaSignPassword").focus();
+          return;
+        }
         button.disabled = true;
+        button.classList.add("cargando");
+        $("#confirmActaSign .btn-firmar-texto").textContent = "Firmando...";
+        $("#actaSignError").textContent = "";
         try {
           const result = await api("/comite/firmar-acta", {
             method: "POST",
@@ -1813,10 +2434,14 @@
           }
           await refrescarTrasActa();
         } catch (error) {
-          showFeedback(error.message, "error");
+          // El error se ve dentro del diálogo, junto a la contraseña.
+          $("#actaSignError").textContent = error.message;
+          $("#actaSignPassword").focus();
         } finally {
           $("#actaSignPassword").value = "";
           button.disabled = false;
+          button.classList.remove("cargando");
+          $("#confirmActaSign .btn-firmar-texto").textContent = "Firmar acta";
         }
       });
       $("#cancelActaSign").addEventListener("click", () => $("#actaSignDialog").close());
@@ -1834,10 +2459,11 @@
         $("#estadoFilter").value = estadoUrl;
       }
       loadExpedientes();
+      if (location.hash === "#actas") showView("actas");
       prepararPanelLider();
     })();
   </script>
-<script src="/static/nav.js?v=20261118sincert"></script>
+<script src="/static/nav.js?v=20261203actas"></script>
 <script src="/static/session.js?v=20261118pub"></script>
 </body>
 

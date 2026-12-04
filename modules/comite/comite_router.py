@@ -24,7 +24,7 @@ from modules.comite.comite_acta_service import ComiteActaService
 from modules.comite.imparcialidad import MENSAJES as MENSAJES_IMPARCIALIDAD
 from modules.comite.imparcialidad import aplica_a as imparcialidad_aplica_a
 from modules.comite.imparcialidad import exigir_imparcialidad, filtro_visible, id_de, sql_impedimento
-from modules.comite import lider_expediente
+from modules.comite import comite_expediente, lider_expediente
 from modules.solicitudes.documento_service import CARPETA_ARCHIVOS, DocumentoService
 
 router = APIRouter(prefix="/comite", tags=["Comité de certificación"])
@@ -101,10 +101,11 @@ COMITE_CONSULTA_PERMISOS = {
     "comité",
 }
 
+# Decidir, evaluar y firmar es del Comité (03/12/2026): el Coordinador solo
+# consulta el expediente y los documentos del auditor y arma el comité de
+# cada expediente. Dentro del Comité, decidir y firmar es solo del líder del
+# expediente (modules/comite/comite_expediente.py).
 COMITE_DECISION_PERMISOS = {
-    "adm",
-    "admin",
-    "administrador",
     "comite",
     "comité",
 }
@@ -163,7 +164,7 @@ async def consultar_expedientes_pendientes(
     # de ese expediente la ve para firmar (solo_firma).
     if imparcialidad_aplica_a(current_user):
         columna_impedimento = sql_impedimento("s.id_solicitud")
-        condiciones += filtro_visible(current_user, "s.id_solicitud", params, permitir_lider=True)
+        condiciones += filtro_visible(current_user, "s.id_solicitud", params, permitir_lider=True, exigir_miembro=True)
     else:
         columna_impedimento = "CAST(NULL AS TEXT)"
     resultado = await db.execute(text(f"""
@@ -204,6 +205,14 @@ async def consultar_expedientes_pendientes(
             acta.estado_acta, acta.fecha_firma,
             cert.id_certificado, cert.codigo_verificacion, cert.estado_certificado, cert.certificado_firmado,
             lider.lider_id, lider.lider_nombre, lider.lider_por_expediente,
+            -- Comité que el Coordinador armó para este expediente.
+            COALESCE((
+                SELECT json_agg(json_build_object('id_usuario', cem.id_usuario::TEXT, 'nombre', COALESCE(cu.nombre, cu.correo))
+                                ORDER BY cu.nombre)
+                FROM comite_expediente_miembro cem
+                JOIN usuario cu ON cu.id_usuario = cem.id_usuario
+                WHERE cem.id_solicitud = s.id_solicitud AND cem.fecha_fin IS NULL
+            ), '[]'::json) AS comite_miembros,
             {columna_impedimento} AS impedimento
         FROM solicitud s
         LEFT JOIN empresa e ON e.id_empresa = s.id_empresa
@@ -335,6 +344,11 @@ def _marcar_mi_liderazgo(filas: list[dict], usuario: dict) -> None:
         item["lider_certificado_por_firmar"] = mio and item.get("certificado_pendiente_firma", False)
         item["lider_pendiente"] = (
             item["lider_acta_por_generar"] or item["lider_acta_por_firmar"] or item["lider_certificado_por_firmar"]
+        )
+        # Solo el líder decide (aprobar o rechazar); los demás miembros evalúan.
+        item["puede_decidir"] = mio and item.get("puede_evaluar", False)
+        item["es_miembro_comite"] = mio or any(
+            str(m.get("id_usuario")) == mi_id for m in (item.get("comite_miembros") or [])
         )
 
 
@@ -673,7 +687,7 @@ async def consultar_historial_solicitudes_previas(
         )
 
     params = {"usuario_id": usuario_id}
-    oculto = filtro_visible(current_user, "s.id_solicitud", params)
+    oculto = filtro_visible(current_user, "s.id_solicitud", params, exigir_miembro=True)
     resultado = await db.execute(text(f"""
         SELECT s.id_solicitud AS id,
                COALESCE(s.numero_radicado, s.id_solicitud::TEXT) AS codigo,
@@ -758,7 +772,7 @@ async def buscar_expediente_por_nit_o_codigo(
             detail="No tienes permisos para buscar expedientes del comité.",
         )
     params = {"query": f"%{query.strip()}%"}
-    oculto = filtro_visible(current_user, "s.id_solicitud", params)
+    oculto = filtro_visible(current_user, "s.id_solicitud", params, exigir_miembro=True)
     resultado = await db.execute(text(f"""
         SELECT
             s.id_solicitud AS id,
@@ -811,7 +825,7 @@ async def filtrar_expedientes_por_norma_sector(
             detail="El esquema de empresas no contiene un campo de sector para filtrar expedientes.",
         )
     params = {"norma": f"%{norma.strip()}%" if norma and norma.strip() else None}
-    oculto = filtro_visible(current_user, "s.id_solicitud", params)
+    oculto = filtro_visible(current_user, "s.id_solicitud", params, exigir_miembro=True)
     resultado = await db.execute(text(f"""
         SELECT
             s.id_solicitud AS id,
@@ -981,7 +995,7 @@ async def consultar_decisiones_historicas(
     if role_name not in COMITE_CONSULTA_PERMISOS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para consultar decisiones históricas.")
     params: dict = {}
-    oculto = filtro_visible(current_user, "a.id_solicitud", params)
+    oculto = filtro_visible(current_user, "a.id_solicitud", params, exigir_miembro=True)
     resultado = await db.execute(text(f"""
         SELECT
             a.id_accion,
@@ -1053,7 +1067,7 @@ async def consultar_historial_dictamenes(
     if role_name not in COMITE_CONSULTA_PERMISOS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para consultar decisiones históricas.")
     params: dict = {}
-    oculto = filtro_visible(current_user, "s.id_solicitud", params)
+    oculto = filtro_visible(current_user, "s.id_solicitud", params, exigir_miembro=True)
     resultado = await db.execute(text(f"""
         WITH decision AS (
             SELECT DISTINCT ON (a.id_solicitud)
@@ -1175,7 +1189,7 @@ async def exportar_decisiones_consolidadas(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para exportar decisiones consolidadas.")
     # Imparcialidad: al miembro impedido no le salen esas decisiones.
     params: dict = {}
-    oculto = filtro_visible(current_user, "a.id_solicitud", params)
+    oculto = filtro_visible(current_user, "a.id_solicitud", params, exigir_miembro=True)
     resultado = await db.execute(text(f"""
         SELECT
             a.id_accion,
@@ -1228,7 +1242,7 @@ async def consultar_historial_por_empresa(
     if role_name not in COMITE_CONSULTA_PERMISOS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para consultar historial por empresa.")
     params = {"empresa_id": empresa_id}
-    oculto = filtro_visible(current_user, "s.id_solicitud", params)
+    oculto = filtro_visible(current_user, "s.id_solicitud", params, exigir_miembro=True)
     resultado = await db.execute(text(f"""
         SELECT s.id_solicitud AS id,
                COALESCE(s.numero_radicado, s.id_solicitud::TEXT) AS codigo,
@@ -1468,8 +1482,8 @@ async def consultar_lider_del_expediente(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Líder del comité de este expediente y los candidatos (miembros del Comité
-    que participaron en su evaluación en la ronda vigente). Solo Coordinador.
+    Líder del comité de este expediente y los candidatos (los miembros del
+    comité que el Coordinador armó para el expediente). Solo Coordinador.
     """
     role_name = _normalize_role_name(current_user.get("role_name"))
     if role_name not in COMITE_SUPERADMIN_ONLY_PERMISOS:
@@ -1483,7 +1497,7 @@ async def asignar_lider_del_expediente(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """El Coordinador elige el líder del comité de un expediente (firma su acta y certificado)."""
+    """El Coordinador cambia el líder del comité de un expediente por otro de sus miembros."""
     role_name = _normalize_role_name(current_user.get("role_name"))
     if role_name not in COMITE_SUPERADMIN_ONLY_PERMISOS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solo el Coordinador elige el líder del comité.")
@@ -1496,3 +1510,159 @@ async def asignar_lider_del_expediente(
             detail="expediente_id e id_usuario deben ser UUID válidos.",
         )
     return await lider_expediente.asignar(db, expediente_id, id_usuario, current_user)
+
+
+# ---------------------------------------------------------------- comité por expediente
+
+@router.get("/comite-expediente/{expediente_id}")
+async def consultar_comite_del_expediente(
+    expediente_id: UUID,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Comité que el Coordinador armó para este expediente (miembros y líder) y
+    los miembros del Comité que puede elegir. Solo Coordinador.
+    """
+    role_name = _normalize_role_name(current_user.get("role_name"))
+    if role_name not in COMITE_SUPERADMIN_ONLY_PERMISOS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solo el Coordinador arma el comité del expediente.")
+    return await comite_expediente.consultar(db, expediente_id)
+
+
+@router.put("/comite-expediente")
+async def asignar_comite_del_expediente(
+    payload: dict,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    El Coordinador elige los miembros del comité de un expediente y, entre
+    ellos, el líder (decide si se otorga la certificación y firma).
+    Cuerpo: {"expediente_id": UUID, "miembros": [UUID, ...], "id_lider": UUID}.
+    """
+    role_name = _normalize_role_name(current_user.get("role_name"))
+    if role_name not in COMITE_SUPERADMIN_ONLY_PERMISOS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solo el Coordinador arma el comité del expediente.")
+    try:
+        expediente_id = UUID(str(payload.get("expediente_id")))
+    except (TypeError, ValueError, AttributeError):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="expediente_id debe ser un UUID válido.",
+        )
+    miembros = payload.get("miembros")
+    if not isinstance(miembros, list):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="miembros debe ser una lista de usuarios.",
+        )
+    return await comite_expediente.asignar(db, expediente_id, miembros, payload.get("id_lider"), current_user)
+
+
+# ---------------------------------------------------------------- actas del comité
+
+# Estados en que el acta ya tiene la firma del líder (ANULADA = firmada y
+# luego anulada al reabrir el dictamen; se conserva como historial).
+ESTADOS_ACTA_CON_FIRMA = ("FIRMADA", "ANULADA")
+
+
+@router.get("/actas")
+async def consultar_actas_del_comite(
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Actas del Comité (03/12/2026): las ven el Coordinador y los miembros del
+    Comité. A un miembro solo le aparecen las de los expedientes de cuyo
+    comité hace parte (o de los que es líder) y las de las apelaciones que
+    le asignaron; la regla de imparcialidad sigue aplicando.
+    """
+    exigir_permiso_auxiliar(current_user, "COM-026")
+    role_name = _normalize_role_name(current_user.get("role_name"))
+    if role_name not in COMITE_CONSULTA_PERMISOS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para consultar las actas del comité.")
+    params: dict = {}
+    oculto = filtro_visible(current_user, "s.id_solicitud", params, permitir_lider=True, exigir_miembro=True)
+    resultado = await db.execute(text(f"""
+        SELECT ca.id_acta, ca.id_solicitud, ca.version, TRIM(ca.estado) AS estado,
+               ca.fecha_generacion, ca.fecha_firma,
+               ca.datos->>'dictamen' AS dictamen,
+               COALESCE(s.numero_radicado, s.id_solicitud::TEXT) AS codigo,
+               e.nombre AS empresa, e.nit, n.codigo AS norma,
+               COALESCE(fu.nombre, fu.correo) AS firmante,
+               COALESCE(gu.nombre, gu.correo) AS genero,
+               lider.lider_nombre
+        FROM comite_acta ca
+        JOIN solicitud s ON s.id_solicitud = ca.id_solicitud
+        LEFT JOIN empresa e ON e.id_empresa = s.id_empresa
+        LEFT JOIN norma n ON n.id_norma = s.id_norma
+        LEFT JOIN usuario fu ON fu.id_usuario = ca.id_usuario_firmante
+        LEFT JOIN usuario gu ON gu.id_usuario = ca.id_usuario_genero
+        LEFT JOIN LATERAL {lider_expediente.sql_lateral_lider('s.id_solicitud')} lider ON TRUE
+        WHERE s.deleted_at IS NULL{oculto}
+        ORDER BY COALESCE(ca.fecha_firma, ca.fecha_generacion) DESC NULLS LAST, ca.version DESC;
+    """), params)
+    actas = []
+    for fila in resultado.mappings().all():
+        acta = dict(fila)
+        acta["descargable"] = bool(acta.get("fecha_firma")) and acta.get("estado") in ESTADOS_ACTA_CON_FIRMA
+        actas.append(acta)
+
+    es_comite = role_name in {"comite", "comité"}
+    apelaciones = await db.execute(text("""
+        SELECT aa.id_acta, aa.id_apelacion, aa.decision, aa.fecha_firma,
+               a.radicado, COALESCE(s.numero_radicado, s.id_solicitud::TEXT) AS codigo,
+               e.nombre AS empresa, COALESCE(u.nombre, u.correo) AS firmante
+        FROM apelacion_acta aa
+        JOIN apelacion a ON a.id = aa.id_apelacion
+        JOIN solicitud s ON s.id_solicitud = a.id_solicitud
+        LEFT JOIN empresa e ON e.id_empresa = s.id_empresa
+        LEFT JOIN usuario u ON u.id_usuario = aa.id_usuario_firmante
+        WHERE s.deleted_at IS NULL
+          AND (NOT :solo_asignadas OR EXISTS (
+              SELECT 1 FROM apelacion_comite ac
+              WHERE ac.id_apelacion = a.id AND ac.id_usuario::TEXT = :yo
+          ))
+        ORDER BY aa.fecha_firma DESC;
+    """), {"solo_asignadas": es_comite, "yo": id_de(current_user)})
+    return {
+        "actas": actas,
+        "actas_apelacion": [dict(fila) for fila in apelaciones.mappings().all()],
+    }
+
+
+@router.get("/actas/{id_acta}/pdf")
+async def descargar_acta_del_comite(
+    id_acta: UUID,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """PDF firmado de un acta del Comité (Coordinador y miembros del comité del expediente)."""
+    exigir_permiso_auxiliar(current_user, "COM-026")
+    role_name = _normalize_role_name(current_user.get("role_name"))
+    if role_name not in COMITE_CONSULTA_PERMISOS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No tienes permisos para descargar actas del comité.")
+    resultado = await db.execute(text("""
+        SELECT ca.id_acta, ca.id_solicitud, ca.version, TRIM(ca.estado) AS estado, ca.huella_pdf, ca.fecha_firma,
+               COALESCE(s.numero_radicado, s.id_solicitud::TEXT) AS codigo
+        FROM comite_acta ca
+        JOIN solicitud s ON s.id_solicitud = ca.id_solicitud AND s.deleted_at IS NULL
+        WHERE ca.id_acta = :id_acta;
+    """), {"id_acta": str(id_acta)})
+    acta = resultado.mappings().first()
+    if not acta:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="El acta no existe.")
+    # Mismo alcance que la lista: el miembro impedido o ajeno recibe 404.
+    await exigir_imparcialidad(db, acta["id_solicitud"], current_user, permitir_lider=True)
+    if not acta["fecha_firma"] or acta["estado"] not in ESTADOS_ACTA_CON_FIRMA:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="El acta todavía no tiene la firma del líder del comité.")
+    contenido = await ComiteActaService(db)._leer_pdf(acta["id_acta"], acta["huella_pdf"], firmada=True)
+    return Response(
+        content=contenido,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="acta-{acta["codigo"]}-v{acta["version"]}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )

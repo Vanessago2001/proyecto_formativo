@@ -8,6 +8,7 @@ en 'Rechazada': no se podía generar el certificado ni aprobarla en el Comité.
 
 import asyncio
 import inspect
+from unittest.mock import AsyncMock
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -180,6 +181,8 @@ def test_cambiar_estado_dictamen_aplica_la_apelacion_favorable(monkeypatch, nuev
 
     monkeypatch.setattr(ApelacionesService, "get_apelacion_by_id", obtener)
     monkeypatch.setattr(ApelacionesService, "aplicar_apelacion_favorable", aplicar)
+    # Notificar y cerrar también son solo del líder del comité de la apelación.
+    monkeypatch.setattr(ApelacionesService, "exigir_lider", AsyncMock(return_value=USUARIO))
     db = BaseFalsa([("UPDATE apelacion", Resultado([{"id": ID_APELACION, "estado": nuevo, "fallo": fallo, "fecha_decision": None}]))])
     respuesta = asyncio.run(ApelacionesService(db).cambiar_estado_dictamen(ID_APELACION, nuevo, USUARIO))
     assert (llamadas == [ID_APELACION]) is aplica
@@ -198,9 +201,17 @@ def test_resolver_aprobada_tambien_aplica(monkeypatch):
 
     monkeypatch.setattr(ApelacionesService, "get_apelacion_by_id", obtener)
     monkeypatch.setattr(ApelacionesService, "aplicar_apelacion_favorable", aplicar)
+    # La decide y la firma el líder (la firma PAdES se simula).
+    from modules.certificados.firma_service import FirmaService
+
+    monkeypatch.setattr(ApelacionesService, "exigir_lider", AsyncMock(return_value=USUARIO))
+    monkeypatch.setattr(ApelacionesService, "_acta_firmada", AsyncMock(return_value={"pdf": b"%PDF"}))
+    monkeypatch.setattr(ApelacionesService, "_guardar_acta", AsyncMock(return_value={"id_acta": "a"}))
+    monkeypatch.setattr(FirmaService, "verificar", AsyncMock(return_value=USUARIO))
     db = BaseFalsa([("UPDATE apelacion", Resultado([{"id": ID_APELACION, "estado": "APROBADA", "observaciones": "", "fecha_decision": None}]))])
-    asyncio.run(ApelacionesService(db).registrar_decision_final(ID_APELACION, "APROBADA", "ok", USUARIO))
+    respuesta = asyncio.run(ApelacionesService(db).registrar_decision_final(ID_APELACION, "APROBADA", "ok", USUARIO, "clave"))
     assert llamadas == [ID_APELACION]
+    assert respuesta["acta"] == {"id_acta": "a"}
 
 
 def test_texto_del_estado_para_la_empresa():

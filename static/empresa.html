@@ -67,6 +67,21 @@
       .empresa-solicitudes-filter { flex-basis: 100%; max-width: none; }
       .empresa-solicitudes-toolbar .comite-button { width: 100%; }
     }
+    /* Decisión del Comité (03/12/2026) */
+    .decision-nuevas { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: #c62828; color: #fff; font-size: 11px; font-weight: 700; }
+    .decision-nuevas[hidden] { display: none; }
+    .aviso-decision { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 16px; border: 1px solid #b7dfa0; background: #f3fbee; border-radius: 10px; color: #1f4d00; font-weight: 600; }
+    .decision-tarjeta { border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 18px; margin: 0 0 14px; background: #fff; }
+    .decision-tarjeta.aprobada { border-left: 5px solid #39a900; }
+    .decision-tarjeta.no-aprobada { border-left: 5px solid #c62828; }
+    .decision-tarjeta.resaltada { box-shadow: 0 0 0 3px rgba(57, 169, 0, .25); }
+    .decision-cabecera { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .decision-cabecera h3 { margin: 0 0 4px; font-size: 17px; }
+    .decision-resultado { font-size: 15px; font-weight: 800; }
+    .decision-tarjeta.aprobada .decision-resultado { color: #256d00; }
+    .decision-tarjeta.no-aprobada .decision-resultado { color: #a01c1c; }
+    .decision-fundamento { margin: 10px 0; padding: 10px 12px; background: #f8fafc; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+    .decision-nuevo { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #c62828; color: #fff; font-size: 11px; font-weight: 700; vertical-align: middle; }
   </style>
 </head>
 
@@ -97,6 +112,7 @@
         </div>
         <nav>
           <button class="comite-nav-link active" type="button" data-view="solicitudes">Mis solicitudes</button>
+          <button class="comite-nav-link" type="button" data-view="decisiones">Decisión del Comité<span id="decisionesNuevas" class="decision-nuevas" hidden aria-label="decisiones nuevas"></span></button>
           <button class="comite-nav-link" type="button" data-view="legales">Documentos legales</button>
           <button class="comite-nav-link" type="button" data-view="nueva">Nueva solicitud</button>
           <button class="comite-nav-link" type="button" data-view="informacion">Información técnica</button>
@@ -181,6 +197,7 @@
         <section id="vista-documentos" class="comite-view-hidden"></section>
         <section id="vista-auditores" class="comite-view-hidden"></section>
         <section id="vista-apelaciones" class="comite-view-hidden"></section>
+        <section id="vista-decisiones" class="comite-view-hidden"></section>
       </section>
     </div>
   </main>
@@ -211,7 +228,8 @@
         sedes: ["Sedes", "Todas las sedes de la empresa. Elija una solicitud en el selector para ver solo las sedes incluidas en ella."],
         documentos: ["Documentos", "Documentos que respaldan la solicitud. Cada archivo conserva sus versiones anteriores."],
         auditores: ["Auditores asignados", "Auditores asignados a sus solicitudes. Si necesita un cambio, solicítelo explicando la razón; el coordinador decide."],
-        apelaciones: ["Mis apelaciones", "Apelaciones presentadas contra solicitudes rechazadas: en qué estado van, si el Comité le pidió documentos y qué decidió."]
+        apelaciones: ["Mis apelaciones", "Apelaciones presentadas contra solicitudes rechazadas: en qué estado van, si el Comité le pidió documentos y qué decidió."],
+        decisiones: ["Decisión del Comité", "Resultado de la evaluación de sus solicitudes por el Comité de certificación. Descargue el acta firmada de la decisión y, si se otorgó, su certificado."]
       };
       const NECESITAN_SOLICITUD = ["informacion", "sedes", "documentos"];
       const CAMPOS_RADICAR = {
@@ -225,6 +243,8 @@
         vista: "solicitudes",
         solicitudes: [],
         apelaciones: [],
+        decisiones: [],
+        decisionResaltada: null,
         filtroSolicitudes: "",
         ubicacionSolicitudes: {},
         ubicacionSedes: {},
@@ -379,6 +399,7 @@
         if (vista === "nueva") return prepararNueva();
         if (vista === "auditores") return cargarAuditoresAsignados();
         if (vista === "apelaciones") return cargarApelaciones();
+        if (vista === "decisiones") return cargarDecisiones();
         // Sedes sin solicitud elegida: todas las sedes de la empresa.
         if (vista === "sedes" && !estado.actual) return cargarSedesEmpresa();
         if (!estado.actual) return sinSolicitud(vista);
@@ -474,6 +495,7 @@
               accion("ir-sedes", "Sedes", s.id_solicitud) +
               accion("ir-documentos", "Documentos", s.id_solicitud) +
               accion("pdf", "PDF", s.id_solicitud) +
+              (decisionDe(s.id_solicitud) ? accion("ver-decision", "Ver decisión", s.id_solicitud) : "") +
               (borrador ? botonRadicar(s) : "") +
               "</div></td></tr>";
           }).join("");
@@ -519,8 +541,8 @@
         const caja = $("#vista-solicitudes");
         caja.innerHTML = cargando("Cargando solicitudes...");
         try {
-          await Promise.all([refrescarSolicitudes(), refrescarApelaciones(), refrescarRequisitos()]);
-          caja.innerHTML = htmlRequisitos() + panel(
+          await Promise.all([refrescarSolicitudes(), refrescarApelaciones(), refrescarRequisitos(), refrescarDecisiones()]);
+          caja.innerHTML = avisoDecisiones() + htmlRequisitos() + panel(
             '<div class="empresa-solicitudes-toolbar"><div><h3>Solicitudes de la empresa</h3><p id="solicitudesConteo"></p></div>' +
             '<label class="empresa-solicitudes-filter" for="filtroSolicitudes"><span>Buscar por estado o radicado</span>' +
             '<input id="filtroSolicitudes" type="search" autocomplete="off" placeholder="Ej.: Aprobada o RAD-2026-001" value="' +
@@ -1316,6 +1338,114 @@
         }
       }
 
+      // ---------------- Decisión del Comité (03/12/2026) ----------------
+      // La empresa ve la decisión cuando ya es oficial (el líder del Comité
+      // firmó el acta) y descarga el acta firmada (otorgada o no) y, si se
+      // otorgó, el certificado. Las que aún no ha abierto se marcan "Nueva".
+      const CLAVE_VISTAS = "certisena_decisiones_vistas_" + (perfil.user_id || perfil.id_usuario || perfil.sub || "");
+      const decisionDe = (id) => estado.decisiones.find((d) => d.id_solicitud === id) || null;
+      const claveDecision = (d) => d.id_solicitud + "|" + (d.fecha_firma || "");
+
+      function decisionesVistas() {
+        try { return new Set(JSON.parse(localStorage.getItem(CLAVE_VISTAS) || "[]")); } catch (_) { return new Set(); }
+      }
+
+      function marcarDecisionesVistas() {
+        const vistas = decisionesVistas();
+        estado.decisiones.forEach((d) => vistas.add(claveDecision(d)));
+        try { localStorage.setItem(CLAVE_VISTAS, JSON.stringify(Array.from(vistas))); } catch (_) { /* sin almacenamiento */ }
+        actualizarContadorDecisiones();
+      }
+
+      function decisionesNuevas() {
+        const vistas = decisionesVistas();
+        return estado.decisiones.filter((d) => !vistas.has(claveDecision(d)));
+      }
+
+      function actualizarContadorDecisiones() {
+        const nuevas = decisionesNuevas().length;
+        const insignia = $("#decisionesNuevas");
+        insignia.hidden = !nuevas;
+        insignia.textContent = nuevas ? String(nuevas) : "";
+      }
+
+      async function refrescarDecisiones() {
+        try {
+          const datos = await api("/api/empresa/decisiones-comite/");
+          estado.decisiones = (datos && datos.decisiones) || [];
+        } catch (_) {
+          estado.decisiones = [];
+        }
+        actualizarContadorDecisiones();
+      }
+
+      // Aviso arriba de "Mis solicitudes" mientras haya decisiones sin abrir.
+      function avisoDecisiones() {
+        const nuevas = decisionesNuevas();
+        if (!nuevas.length) return "";
+        const texto = nuevas.length === 1
+          ? "El Comité de certificación ya tomó una decisión sobre su solicitud " + (nuevas[0].numero_radicado || "") +
+            ": " + nuevas[0].texto_resultado.toLowerCase() + "."
+          : "El Comité de certificación tomó una decisión sobre " + nuevas.length + " de sus solicitudes.";
+        return '<div class="aviso-decision" role="status"><span>' + esc(texto) + "</span>" +
+          '<button class="comite-button primary btn btn-primario btn-sm" type="button" data-ir="decisiones">Ver la decisión</button></div>';
+      }
+
+      function tarjetaDecision(d, nuevas) {
+        const aprobada = d.resultado === "aprobada";
+        const cert = d.certificado;
+        const ap = d.apelacion;
+        const botones = [
+          accion("descargar-acta-comite", "Descargar acta de la decisión", d.id_solicitud)
+        ];
+        if (cert && cert.disponible) botones.unshift('<button class="btn btn-sm btn-primario" type="button" data-accion="descargar-certificado" data-id="' +
+          esc(cert.id_certificado) + '" data-codigo="' + esc(cert.codigo_verificacion || "") + '">Descargar certificado</button>');
+        if (ap && ap.acta_disponible) botones.push(accion("descargar-acta-apelacion", "Acta de la apelación", ap.id_apelacion));
+        if (d.puede_apelar) botones.push('<a class="btn btn-sm btn-secundario" href="/apelacion?solicitud=' + encodeURIComponent(d.id_solicitud) + '">Presentar apelación</a>');
+        const datos = [
+          fact("Norma", d.norma || "-"),
+          fact("Decisión firmada el", fecha(d.fecha_firma)),
+          fact("Firmada por", d.firmante || "Líder del Comité")
+        ];
+        if (cert) {
+          datos.push(fact("Certificado", cert.estado || "-"));
+          if (cert.codigo_verificacion) datos.push(fact("Código de verificación", cert.codigo_verificacion));
+          if (cert.disponible && cert.fecha_vencimiento) datos.push(fact("Vigente hasta", fecha(cert.fecha_vencimiento)));
+        }
+        if (ap) datos.push(fact("Apelación", (ap.radicado || "") + (ap.en_tramite ? " · en trámite" : " · " + (ap.estado || "").toLowerCase())));
+        return '<article class="decision-tarjeta ' + (aprobada ? "aprobada" : "no-aprobada") +
+          (estado.decisionResaltada === d.id_solicitud ? " resaltada" : "") + '" id="decision-' + esc(d.id_solicitud) + '">' +
+          '<div class="decision-cabecera"><div><h3>Solicitud ' + esc(d.numero_radicado || "") +
+          (nuevas.has(claveDecision(d)) ? '<span class="decision-nuevo">Nueva</span>' : "") + "</h3>" +
+          '<span class="decision-resultado">' + esc(d.texto_resultado) + "</span></div>" + chip(d.estado_solicitud) + "</div>" +
+          (d.fundamento ? '<div class="decision-fundamento"><strong>Fundamento del Comité:</strong>\n' + esc(d.fundamento) + "</div>" : "") +
+          '<dl class="comite-facts">' + datos.join("") + "</dl>" +
+          (aprobada && cert && !cert.disponible
+            ? '<p class="comite-muted">El certificado se podrá descargar en cuanto el líder del Comité lo firme.</p>' : "") +
+          (!aprobada && d.puede_apelar
+            ? '<p class="comite-muted">Si no está de acuerdo con la decisión, puede presentar una apelación.</p>' : "") +
+          '<div class="acciones-tabla" style="margin-top:10px">' + botones.join("") + "</div></article>";
+      }
+
+      async function cargarDecisiones() {
+        const caja = $("#vista-decisiones");
+        caja.innerHTML = cargando("Consultando las decisiones del Comité...");
+        await refrescarDecisiones();
+        const nuevas = new Set(decisionesNuevas().map(claveDecision));
+        if (!estado.decisiones.length) {
+          caja.innerHTML = panel('<div class="comite-empty-state"><span class="comite-empty-icon">+</span>' +
+            "<h3>Aún no hay decisiones del Comité</h3><p>Cuando el Comité de certificación decida y firme el resultado de una de sus solicitudes, aparecerá aquí con el acta y, si se otorga, el certificado.</p></div>");
+          return;
+        }
+        caja.innerHTML = estado.decisiones.map((d) => tarjetaDecision(d, nuevas)).join("");
+        marcarDecisionesVistas();
+        if (estado.decisionResaltada) {
+          const tarjeta = document.getElementById("decision-" + estado.decisionResaltada);
+          if (tarjeta) tarjeta.scrollIntoView({ behavior: "smooth", block: "start" });
+          estado.decisionResaltada = null;
+        }
+      }
+
       // ---------------- eventos ----------------
       document.querySelectorAll(".comite-nav-link[data-view]").forEach((boton) => boton.addEventListener("click", () => mostrarVista(boton.dataset.view)));
 
@@ -1360,6 +1490,21 @@
         if (nombre === "radicar") return radicar(id);
         if (nombre === "solicitar-cambio") return solicitarCambio(id);
         if (nombre === "pdf") return descargar("/solicitudes/" + id + "/pdf", "solicitud-" + id.slice(0, 8) + ".pdf");
+        if (nombre === "ver-decision") {
+          estado.decisionResaltada = id;
+          return mostrarVista("decisiones");
+        }
+        if (nombre === "descargar-acta-comite") {
+          const d = decisionDe(id);
+          return descargar("/api/empresa/decisiones-comite/" + encodeURIComponent(id) + "/acta",
+            "acta-comite-" + ((d && d.numero_radicado) || id.slice(0, 8)) + ".pdf");
+        }
+        if (nombre === "descargar-certificado") {
+          return descargar("/certificados/" + encodeURIComponent(id) + "/pdf", (boton.dataset.codigo || "certificado") + ".pdf");
+        }
+        if (nombre === "descargar-acta-apelacion") {
+          return descargar("/api/apelaciones/" + encodeURIComponent(id) + "/acta", "acta-apelacion.pdf");
+        }
         if (estado.vista === "informacion") return accionInformacion(nombre, id);
         if (estado.vista === "sedes") return accionSedes(nombre, id);
         if (estado.vista === "documentos") return accionDocumentos(nombre, id);
@@ -1409,12 +1554,13 @@
         // /empresa#sedes (enlace "Gestionar sedes" de Mi empresa) abre esa vista.
         const inicial = decodeURIComponent((window.location.hash || "").slice(1));
         if (VISTAS[inicial] && inicial !== "solicitudes") await refrescarSolicitudes().catch(() => {});
+        if (VISTAS[inicial] && inicial !== "solicitudes" && inicial !== "decisiones") refrescarDecisiones();
         mostrarVista(VISTAS[inicial] ? inicial : "solicitudes");
       })();
     })();
   </script>
   <script src="/static/session.js?v=20261118pub"></script>
-<script src="/static/nav.js?v=20261118sincert"></script>
+<script src="/static/nav.js?v=20261203actas"></script>
 </body>
 
 </html>
